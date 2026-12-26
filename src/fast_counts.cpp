@@ -1746,11 +1746,26 @@ inline const char* sample_end(const char* p, const char* end) {
     return next ? next : end;
 }
 
+// The token before the next ':' is DP. Recognize short decimal
+// values without looking beyond this sample. Preserve strict parsing
+// for longer fields, signs, missing values and malformed tokens.
+inline int leading_depth(std::string_view tail) {
+    if (tail.size() >= 3) {
+        const auto first = static_cast<unsigned>(tail[0] - '0');
+        const auto second = static_cast<unsigned>(tail[1] - '0');
+        const bool one = tail[1] == ':';
+        const bool two = (second < 10) & (tail[2] == ':');
+        if ((first < 10) & (one | two)) {
+            return static_cast<int>(one ? first : 10 * first + second);
+        }
+    }
+    return parse_depth(tail.substr(0, tail.find(':')));
+}
+
 struct DiploidTotals {
     std::uint64_t ref = 0, alt = 0;
     std::uint32_t phased_missing = 0;
     DepthAccumulator depths;
-    double raw_depth_sum = 0;
 };
 
 // Only publish totals after validating every sample prefix. A noncanonical
@@ -1764,8 +1779,10 @@ bool scan_diploids(std::string_view row, std::size_t samples, DiploidTotals& tot
             return false;
         }
         const auto a = p[0], b = p[2];
-        const auto valid = [](char c) { return c == '0' || c == '1' || c == '.'; };
-        if (!valid(a) || !valid(b)) {
+        const auto valid = [](char c) {
+            return (static_cast<unsigned>(c - '0') < 2) | (c == '.');
+        };
+        if (!(valid(a) & valid(b))) {
             return false;
         }
         totals.ref += (a == '0') + (b == '0');
@@ -1778,11 +1795,8 @@ bool scan_diploids(std::string_view row, std::size_t samples, DiploidTotals& tot
             p = sample_end(value, end);
             if constexpr (Depth) {
                 const std::string_view tail(value, p - value);
-                const auto length = tail.size() >= 3 && tail[2] == ':' && tail[0] != ':' &&
-                    tail[1] != ':' ? 2 : tail.find(':');
-                const int dp = parse_depth(tail.substr(0, length));
+                const int dp = leading_depth(tail);
                 if (dp >= 0) {
-                    totals.raw_depth_sum += dp;
                     totals.depths.add(static_cast<std::uint32_t>(dp));
                 }
             }
@@ -2384,13 +2398,16 @@ bool append_site_stat_record(
     }
     const bool allow_specialized_gt =
         scratch.format_cache.allow_specialized();
+    // At most 2^22 nonnegative int32 DP values sum exactly in
+    // binary64. Beyond that bound keep the scalar summation order.
+    constexpr std::size_t exact_depth_samples = 1u << 22;
     bool scanned = false;
     if (allow_specialized_gt && need_gt && indices.gt == 0 && allele_count == 2 &&
         !subset_samples && !plan.recode && !need_gq && !need_ft &&
         plan.min_hwe <= 0 && plan.fst_population_files.empty() &&
         plan.min_genotype_depth <= 0 &&
         plan.max_genotype_depth == std::numeric_limits<int>::max() &&
-        (!need_dp || indices.dp == 1)) {
+        (!need_dp || (indices.dp == 1 && sample_scan_count <= exact_depth_samples))) {
         DiploidTotals totals;
         const auto row = line.substr(begin);
         scanned = need_dp ? scan_diploids<true>(row, sample_scan_count, totals)
@@ -2404,7 +2421,7 @@ bool append_site_stat_record(
                      (plan.missing_site ? totals.phased_missing : 0);
             n_missing = n_data - static_cast<std::uint32_t>(called);
             depth_sums = totals.depths;
-            raw_depth_sum = totals.raw_depth_sum;
+            raw_depth_sum = static_cast<double>(depth_sums.corrected_sum());
         }
     }
     for (std::size_t sample_index = scanned ? sample_scan_count : 0;

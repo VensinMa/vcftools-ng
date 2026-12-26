@@ -224,3 +224,65 @@ for invalid in 12x 2147483648 triploid; do
         test ! -e "$out.ldepth"
     done
 done
+
+# Exercise both sides of the one/two digit shortcut in the same row,
+# including leading zeroes, empty tokens and a final DP without a suffix.
+# Two INT32_MAX values and a 3 give 32-bit sums 1 and 11, respectively.
+compact="$work/compact.vcf"
+awk 'BEGIN {OFS="\t"}
+     /^#/ {print; next}
+     {
+        printf "chr1\t%d\t.\tA\tC\t30\tPASS\t.\tGT:DP:AD",$2
+        for (i=1; i<=17; ++i) {
+            v=($2*17+i)%100
+            dp=(i%3==0 ? sprintf("%02d",v) : sprintf("%d",v))
+            if (i==1) dp=""
+            if (i==2) dp="."
+            if (i==3) dp="000"
+            if ($2==1) dp=(i<=2 ? "2147483647" : (i==3 ? "3" : "."))
+            printf "\t%s:%s%s",(i%5 ? "0/1" : "1|."),dp,(i==17 ? "" : ":1,2")
+        }
+        print ""
+     }' "$work/17.vcf" > "$compact"
+if command -v "$bgzip" >/dev/null; then index_vcf "$compact"; fi
+for mode in exact corrected; do
+    flags=()
+    expected=$'chr1\t1\t1\t11'
+    if [[ $mode == corrected ]]; then
+        flags=(--corrected-depth-arithmetic)
+        expected=$'chr1\t1\t4294967297\t9223372028264841227'
+    fi
+    ref="$work/compact-$mode-generic"
+    VCFTOOLS_NG_TEST_PARSER=generic "$ng" --vcf "$compact" --threads 1 \
+        "${stats[@]}" "${flags[@]}" --out "$ref" 2>"$ref.stderr"
+    test "$(sed -n '2p' "$ref.ldepth")" = "$expected"
+    for kind in plain indexed-bgzf; do
+        input=(--vcf "$compact")
+        if [[ $kind == indexed-bgzf ]]; then
+            test -e "$compact.gz" || continue
+            input=(--gzvcf "$compact.gz")
+        fi
+        out="$work/compact-$mode-$kind"
+        "$ng" "${input[@]}" --threads 4 "${stats[@]}" "${flags[@]}" --out "$out" 2>"$out.stderr"
+        grep -Fxq "Selected backend: fast-site-stats-$kind" "$out.log"
+        for suffix in frq.count ldepth ldepth.mean lmiss frq; do
+            cmp "$ref.$suffix" "$out.$suffix"
+        done
+    done
+done
+
+# Five maximal DP values overflow even the checked 64-bit sum of squares.
+awk 'BEGIN {FS=OFS="\t"}
+     $1 !~ /^#/ && $2==96 {for (i=10; i<=14; ++i) $i="1/1:2147483647:0,1"}
+     {print}' "$compact" >"$work/overflow.vcf"
+for parser in generic auto; do
+    out="$work/overflow-$parser"
+    printf 'previous\n' >"$out.ldepth"
+    status=0
+    VCFTOOLS_NG_TEST_PARSER=$parser "$ng" --vcf "$work/overflow.vcf" --threads 1 \
+        "${stats[@]}" --out "$out" 2>"$out.stderr" || status=$?
+    test "$status" -eq 1
+    grep -Fq 'Corrected site-depth sum of squares exceeds 64-bit range' "$out.stderr"
+    printf 'previous\n' | cmp - "$out.ldepth"
+    test ! -e "$out.frq.count"
+done

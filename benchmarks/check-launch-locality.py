@@ -4,6 +4,7 @@ import argparse
 import os
 from pathlib import Path
 import runpy
+import shutil
 import subprocess
 import tempfile
 import time
@@ -29,8 +30,18 @@ CASES = (
 mask, compact = D["mask"], D["compact"]
 
 
-def verify(path, executable):
+def workload(counts):
     spec = REC["identity"]()
+    spec.update(width=24, suffix=".recode.vcf")
+    if counts:
+        digest, = {row["oracle_sha256"] for row in read(REC["OLD"] / "formats-runs.tsv")
+                   if row["format"] == "bcf" and row["workload"] == "counts" and row["cmp"] == "PASS"}
+        spec.update(width=20, sha256=digest, options=["--counts", "--no-log-file"], suffix=".frq.count")
+    return spec
+
+
+def verify(path, executable, counts=False):
+    spec = workload(counts)
     rows = read(path)
     for r, (case, inherited, n, expected, narrow) in zip(rows, CASES, strict=True):
         observed, startup = mask(r["observed"]), mask(r["startup"])
@@ -41,25 +52,25 @@ def verify(path, executable):
                 and r["binary"] == executable and r["runner"] == sha(Path(__file__))
                 and r["input"] == spec["input"] and r["output"] == spec["sha256"]
                 and r["cmp"] == "PASS", "Invalid live budget or output in " + case)
-        require(int(r["localized"]) == (24 if narrow else 0), "Unexpected placement in " + case)
+        require(int(r["localized"]) == (spec["width"] if narrow else 0), "Unexpected placement in " + case)
         if narrow:
             cores = {cpu % 96 for cpu in observed}
-            require(len(cores) == len(observed) == 24 and len({cpu // 48 for cpu in cores}) == 1,
+            require(len(cores) == len(observed) == spec["width"] and len({cpu // 48 for cpu in cores}) == 1,
                     "Cross-node placement or shared physical CPU in " + case)
         else:
             require(observed == startup, "Unexpected mask change in " + case)
-    print("LOCALITY PASS", len(rows), "observed allocations and matching VCFs")
+    print("LOCALITY PASS", len(rows), "observed allocations and matching files")
 
 
-def observe(binary, source, ref, spec):
-    case, allowed, n, _, _ = spec
+def observe(binary, source, ref, case_spec, spec):
+    case, allowed, n, _, _ = case_spec
     env = dict(os.environ, OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1",
                BLIS_NUM_THREADS="1", MKL_NUM_THREADS="1")
     if case == "explicit-policy":
         env["VCFTOOLS_NG_CPU_PLACEMENT"] = "balanced"
     with tempfile.TemporaryDirectory(dir="/dev/shm") as scratch:
         prefix = Path(scratch) / "out"
-        cmd = ["taskset", "-c", allowed, binary, "--bcf", source, *REC["OPTIONS"], "--out", prefix]
+        cmd = ["taskset", "-c", allowed, binary, "--bcf", source, *spec["options"], "--out", prefix]
         if n != "auto":
             cmd.extend(["--threads", n])
         log = prefix.with_suffix(".stderr")
@@ -99,7 +110,7 @@ def observe(binary, source, ref, spec):
             startup = compact(next(iter(masks)))
         else:
             require(info["CPU group jobs"] == "1", "Run without competing jobs")
-        out = prefix.with_suffix(".recode.vcf")
+        out = prefix.with_suffix(spec["suffix"])
         subprocess.run(["cmp", "--silent", ref, out], check=True)
         return dict(case=case, inherited=allowed, requested=n, effective=info["Effective threads"],
                     startup=startup, observed=compact(next(iter(masks))), tasks=peak, samples=samples,
@@ -112,7 +123,7 @@ def observe(binary, source, ref, spec):
 PAIRS = (("auto", "auto"), ("96", "auto"), ("auto", "96"), ("96", "96"))
 
 
-def live_pair(binary, source, reference, requests):
+def live_pair(binary, source, reference, requests, spec):
     with tempfile.TemporaryDirectory(dir="/dev/shm") as tmp:
         jobs, logs, outputs = [], [], []
         deadline = time.monotonic() + 60
@@ -126,8 +137,8 @@ def live_pair(binary, source, reference, requests):
             for i, n in enumerate(requests):
                 prefix = Path(tmp) / f"job{i}"
                 logs.append(prefix.with_suffix(".stderr"))
-                outputs.append(prefix.with_suffix(".recode.vcf"))
-                cmd = [binary, "--bcf", source, *REC["OPTIONS"], "--out", prefix]
+                outputs.append(prefix.with_suffix(spec["suffix"]))
+                cmd = [binary, "--bcf", source, *spec["options"], "--out", prefix]
                 if n != "auto":
                     cmd.extend(["--threads", n])
                 with logs[i].open("xb") as stderr:
@@ -156,7 +167,7 @@ def live_pair(binary, source, reference, requests):
                         peak[i] = max(peak[i], len(observed[i]))
                 time.sleep(0.005)
             for job in jobs:
-                require(job.wait(timeout=60) == 0, "Concurrent BCF conversion failed")
+                require(job.wait(timeout=60) == 0, "Concurrent BCF analysis failed")
         finally:
             for job in jobs:
                 if job.poll() is None:
@@ -173,8 +184,8 @@ def live_pair(binary, source, reference, requests):
                        output=sha(outputs[i]), cmp="PASS")
 
 
-def verify_pairs(path, executable):
-    spec = REC["identity"]()
+def verify_pairs(path, executable, counts=False):
+    spec = workload(counts)
     rows = read(path)
     require(len(rows) == 2*len(PAIRS), "Missing peer result")
     for index, pair in enumerate(PAIRS):
@@ -189,7 +200,7 @@ def verify_pairs(path, executable):
                     and cpus <= allocation and len(cpus) == len(physical)
                     and int(row["samples"]) == 6 and int(row["tasks"]) >= 8 and not cores & physical
                     and len({c // 48 for c in physical}) == 1
-                    and (int(row["localized"]), len(cpus)) == ((0, 48) if i and n == "auto" else (24, 24))
+                    and (int(row["localized"]), len(cpus)) == ((0, 48) if i and n == "auto" else (spec["width"], spec["width"]))
                     and row["input"] == spec["input"] and row["output"] == spec["sha256"]
                     and row["binary"] == executable and row["runner"] == sha(Path(__file__))
                     and row["cmp"] == "PASS", f"Overlapping or inconsistent BCF pair {pair}")
@@ -197,34 +208,48 @@ def verify_pairs(path, executable):
     print("PAIRS PASS", len(rows), "matching files and distinct physical cores")
 
 
-if __name__ == "__main__":
-    os.umask(0o077)
-    parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("candidate", "bcf", "reference", "output"):
-        parser.add_argument("--" + name, type=Path, required=True)
-    args = parser.parse_args()
-    require(os.sched_getaffinity(0) == set(range(192)) and not args.output.exists(),
-            "Use the unrestricted EPYC host and a fresh output path")
-    REC["base"]["check_environment"]()
-    spec = REC["identity"]()
-    binary = args.candidate.resolve()
+def check(args, binary, source, spec):
     stamp = sha(binary)
-    require(sha(args.bcf) == spec["input"] and sha(Path(str(args.bcf)+".csi")) == spec["index"]
-            and sha(args.reference) == spec["sha256"], "Wrong real input or reference")
     rows = []
     for case in CASES:
-        row = observe(binary, args.bcf.resolve(), args.reference.resolve(), case)
+        row = observe(binary, source, args.reference.resolve(), case, spec)
         rows.append(dict(**row, binary=stamp, input=spec["input"], runner=sha(Path(__file__))))
         print(row["case"], row["startup"], row["observed"], row["tasks"], flush=True)
     require(sha(binary) == stamp, "Program changed")
     save(args.output, rows)
-    verify(args.output, stamp)
+    verify(args.output, stamp, args.counts)
     pairs = []
     for pair in PAIRS:
-        for r in live_pair(binary, args.bcf.resolve(), args.reference.resolve(), pair):
+        for r in live_pair(binary, source, args.reference.resolve(), pair, spec):
             pairs.append(dict(**r, input=spec["input"], runner=sha(Path(__file__)), binary=stamp))
             print(pair, r["order"], r["startup"], r["observed"], flush=True)
     path = args.output.with_suffix(".pairs.tsv")
     require(sha(binary) == stamp and not path.exists(), "Binary changed or result already exists")
     save(path, pairs)
-    verify_pairs(path, stamp)
+    verify_pairs(path, stamp, args.counts)
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("candidate", "bcf", "reference", "output"):
+        parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--counts", action="store_true",
+                        help="Test an unindexed BCF stream against the locked counts file")
+    args = parser.parse_args()
+    require(os.sched_getaffinity(0) == set(range(192)) and not args.output.exists(),
+            "Use the unrestricted EPYC host and a fresh output path")
+    REC["base"]["check_environment"]()
+    spec = workload(args.counts)
+    binary = args.candidate.resolve()
+    require(sha(args.bcf) == spec["input"] and sha(Path(str(args.bcf)+".csi")) == spec["index"]
+            and sha(args.reference) == spec["sha256"], "Wrong real input or reference")
+    if args.counts:
+        with tempfile.TemporaryDirectory(dir=args.output.resolve().parent) as temp:
+            path = Path(temp) / "scan.bcf"
+            shutil.copyfile(args.bcf, path)
+            require(sha(path) == spec["input"], "Changed unindexed BCF")
+            check(args, binary, path, spec)
+            require(not list(path.parent.glob("scan.bcf.*")), "Unexpected index")
+    else:
+        check(args, binary, args.bcf.resolve(), spec)

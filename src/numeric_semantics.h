@@ -7,15 +7,13 @@
 namespace vcftools_ng {
 
 // VCFtools 0.1.17 exposes unsigned-32-bit wrapping in --site-depth and
-// --site-mean-depth. Keep those exact values while also maintaining checked
-// 64-bit sums for the explicit corrected-depth extension.
+// --site-mean-depth. The low 32 bits of each checked integer sum
+// are identical to accumulating in uint32_t, including squared values.
 class DepthAccumulator {
 public:
     void add(std::uint32_t depth) {
-        legacy_sum_ += depth;
         const std::uint64_t square =
             static_cast<std::uint64_t>(depth) * depth;
-        legacy_sumsq_ += static_cast<std::uint32_t>(square);
 
         if (corrected_sum_ >
             std::numeric_limits<std::uint64_t>::max() - depth) {
@@ -37,10 +35,10 @@ public:
     }
 
     [[nodiscard]] std::uint32_t legacy_sum() const noexcept {
-        return legacy_sum_;
+        return static_cast<std::uint32_t>(corrected_sum_);
     }
     [[nodiscard]] std::uint32_t legacy_sumsq() const noexcept {
-        return legacy_sumsq_;
+        return static_cast<std::uint32_t>(corrected_sumsq_);
     }
     [[nodiscard]] std::uint64_t corrected_sum() const noexcept {
         return corrected_sum_;
@@ -53,8 +51,6 @@ public:
     }
 
 private:
-    std::uint32_t legacy_sum_ = 0;
-    std::uint32_t legacy_sumsq_ = 0;
     std::uint64_t corrected_sum_ = 0;
     std::uint64_t corrected_sumsq_ = 0;
     std::uint64_t count_ = 0;
