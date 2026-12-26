@@ -182,4 +182,10 @@ for budget in 1 2 4 8; do
         --bcf "$work/input.bcf" --pca
 done
 
+# Observe the same ordered BCF stream at both fused and parallel widths.
+for budget in 1 2 3 4 5 6 7 8; do
+    run_and_sample_output "$budget" bcf-stream-stats .frq.count \
+        --bcf "$work/input.bcf" --input-backend stream --counts
+done
+
 echo THREAD_BUDGET_PASS

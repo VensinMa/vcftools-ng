@@ -225,6 +225,27 @@ void dispatch() {
             CpuGroup{4, 0, 0}.ceiling(1, 1, true) == 1 &&
             CpuGroup{3, 1, 48}.ceiling(96, 0, true) == 16,
             "recovery headroom only applies to late default jobs");
+    const CpuGroup pair{1, 1, 64};
+    CpuTopology paired;
+    paired.physical = 96;
+    paired.nodes = {parse_list("0-47"), parse_list("48-95")};
+    require(pair.can_match_pair(paired, 192) &&
+                !pair.can_match_pair(paired, 191) &&
+                !CpuGroup{1, 1, 63}.can_match_pair(paired, 192) &&
+                !CpuGroup{1, 1, 96}.can_match_pair(paired, 192) &&
+                !CpuGroup{2, 1, 64}.can_match_pair(paired, 192) &&
+                pair.share(96, 0, 192, true) == 64 &&
+                pair.ceiling(96, 0, true, 192, true) == 64 &&
+                CpuGroup{1, 1, 95}.share(96, 0, 192, true) == 95 &&
+                CpuGroup{2, 1, 80}.share(96, 1, 192, true) == 32 &&
+                CpuGroup{1, 1, 63}.share(96, 0, 192, true) == 33 &&
+                pair.share(96, 0, 104, true) == 40,
+            "invalid paired scan CPU capacity");
+    paired.paired = false;
+    require(!pair.can_match_pair(paired, 192), "partial SMT topology matched a pair");
+    paired.paired = true;
+    paired.nodes = {parse_list("0-31"), parse_list("32-95")};
+    require(!pair.can_match_pair(paired, 192), "asymmetric topology matched a pair");
     require(CpuGroup{1, 1, 95}.share(96, 0, 192) == 48 &&
             CpuGroup{1, 1, 95}.share(96, 0, 100) == 5 &&
             CpuGroup{1, 1, 95}.share(96, 0, 96) == 1 &&

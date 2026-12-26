@@ -394,6 +394,25 @@ cmp "$work/reference.frq.count" "$work/no-index-bcf.frq.count"
 test ! -e "$work/no-index.bcf.csi"
 grep -q 'Input backend: stream' "$work/no-index-bcf.log"
 
+# Site-only scans use fused blocks up to seven threads, then a parallel
+# compute queue. Verify both cutovers, including the pool cap.
+for spec in 1:0:fused 2:0:fused 3:1:fused 4:2:fused 5:2:fused 6:3:fused \
+            7:3:fused 8:2:3 16:4:9 20:5:12 32:5:12; do
+    IFS=: read -r threads hts_io compute <<<"$spec"
+    prefix="$work/bcf-site-resource-t$threads"
+    "$ng" --bcf "$bcf_fixture" --input-backend stream --threads "$threads" \
+        --counts --out "$prefix" >/dev/null 2>"$prefix.stderr"
+    cmp "$work/reference.frq.count" "$prefix.frq.count"
+    hts_coordinator=$((hts_io > 0))
+    grep -Fq \
+        "Stage concurrency: input 1, HTSlib I/O $hts_io, HTSlib coordinator $hts_coordinator, compute $compute," \
+        "$prefix.log"
+    if ((threads == 2 || (threads >= 5 && threads <= 7))); then
+        grep -Fxq 'BCF read-ahead: one queued batch' "$prefix.log"
+    fi
+done
+
+# A per-individual accumulator keeps this scan on the generic path.
 # BCF record decoding needs a larger HTSlib share than a BGZF VCF text
 # stream.  The generic ordered pipeline also reserves the calling thread as
 # its committer, so input + HTSlib + compute must be no greater than the
@@ -410,7 +429,7 @@ for spec in 2:1:0:0 3:1:0:1 4:1:0:2 8:1:2:3 16:1:4:9 32:1:8:21; do
     compute=${remainder#*:}
     prefix="$work/bcf-resource-t$threads"
     "$ng" --bcf "$bcf_fixture" --input-backend stream \
-        --threads "$threads" --counts --out "$prefix" \
+        --threads "$threads" --counts --missing-indv --out "$prefix" \
         >/dev/null 2>"$prefix.log"
     cmp "$work/reference.frq.count" "$prefix.frq.count"
     hts_coordinator=0

@@ -5859,6 +5859,11 @@ private:
     PipelineSummary summary_;
 };
 
+bool simple_bcf_statistics(const QueryPlan& plan, const SampleSelection& samples) {
+    return plan.need_gt && !samples.active() && !plan.frequency_filter_active &&
+           !plan.genotype_filter_active && !plan.mean_depth_filter_active;
+}
+
 // Thread-local record decoding uses process_site just as in an ordinary
 // compute slice. The only data handed to the committer are formatted bytes.
 class BcfStatisticsBlock final : public vcftools_ng::input::IndexedBlock {
@@ -5868,8 +5873,7 @@ public:
                        bcf_hdr_t* header, Scratch& scratch, OrderedCommitter& committer)
         : options_(options), plan_(plan), selector_(selector), samples_(samples),
           header_(header), scratch_(scratch), committer_(committer),
-          simple_(plan.need_gt && !samples.active() && !plan.frequency_filter_active &&
-                  !plan.genotype_filter_active && !plan.mean_depth_filter_active) {}
+          simple_(simple_bcf_statistics(plan, samples)) {}
 
     std::size_t append(bcf1_t* record) override {
         auto result = process_site(options_, plan_, selector_, samples_, header_,
@@ -5940,6 +5944,9 @@ PipelineSummary run_ordered_pipeline(
         });
         return committer.summary();
     }
+    const bool simple = source.resources().bcf_statistics ==
+                            vcftools_ng::input::BcfStreamMode::parallel &&
+                        simple_bcf_statistics(execution_plan, samples);
     constexpr std::size_t max_in_flight_batches = 3;
     const std::size_t slices_per_worker = 4;
     const std::size_t target_slice =
@@ -6152,7 +6159,7 @@ PipelineSummary run_ordered_pipeline(
                             slice.batch->records[index].get(), scratch,
                             slice.batch->analysis.state_row(index),
                             slice.batch->analysis.depth_row(index),
-                            slice.batch->analysis.dosage_row(index));
+                            slice.batch->analysis.dosage_row(index), simple);
                         auto& analysis = slice.batch->analysis;
                         if (!analysis.ld_bits.empty() &&
                             slice.batch->results[index].kept) {
@@ -7537,9 +7544,17 @@ int run(const Options& options, vcftools_ng::input::AutomaticCpu* jobs) {
         options, samples.output_header(header), samples.active(),
         output_resources);
     log_stage_time("pipeline setup", pipeline_setup_start);
-    std::cerr << (source->uses_blocks()
-                      ? "Scheduler: indexed BCF statistics blocks with ordered commit\n"
-                      : "Scheduler: bounded ordered pipeline (3 batches)\n");
+    if (source->uses_blocks()) {
+        const auto mode = resources.bcf_statistics;
+        std::cerr << "Scheduler: "
+                  << (mode == vcftools_ng::input::BcfStreamMode::ordinary ? "indexed" : "streaming")
+                  << " BCF statistics blocks with ordered commit\n";
+        if (mode == vcftools_ng::input::BcfStreamMode::read_ahead) {
+            std::cerr << "BCF read-ahead: one queued batch\n";
+        }
+    } else {
+        std::cerr << "Scheduler: bounded ordered pipeline (3 batches)\n";
+    }
     const auto pipeline_start = std::chrono::steady_clock::now();
     PipelineSummary summary = run_ordered_pipeline(
         options, selector, samples, header, *source,

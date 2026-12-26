@@ -30,8 +30,8 @@ int main() {
     require(!grow_bgzf_pool(4, 8, 16, 1, false), "expanded without backlog");
     require(grow_bgzf_pool(4, 8, 16, 2, false), "failed to absorb backlog");
     require(!grow_bgzf_pool(8, 8, 256, 24, false), "exceeded pool cap");
-    constexpr std::array<unsigned, 18> budgets{
-        0, 1, 2, 3, 4, 7, 8, 12, 16, 24, 28, 32,
+    constexpr std::array<unsigned, 23> budgets{
+        0, 1, 2, 3, 4, 5, 6, 7, 8, 12, 16, 19, 20, 21, 24, 28, 32,
         64, 128, 256, 512, 1024, UINT_MAX};
     unsigned previous_compression = 0;
     unsigned previous_input = 0;
@@ -110,6 +110,28 @@ int main() {
                         require(ordered.hts_io_threads == 4 &&
                                     ordered.compute_threads == 9,
                                 "unexpected BCF filtered recode split");
+                    }
+                }
+                using vcftools_ng::input::BcfStreamMode;
+                for (const bool regular : {false, true}) {
+                    const auto stats = vcftools_ng::input::plan_ordered_stream_resources(
+                        budget, compressed, bcf, false, true, regular);
+                    const bool ahead = stats.bcf_statistics == BcfStreamMode::read_ahead;
+                    const bool direct = stats.bcf_statistics == BcfStreamMode::direct;
+                    const auto used = stats.input_threads + stats.hts_io_threads +
+                        stats.hts_coordinator_threads + stats.compute_threads +
+                        (budget > 1 && !direct ? 1u : 0u);
+                    require(stats.total_threads == budget && used <= budget,
+                            "BCF statistics stream exceeded budget");
+                    require(ahead == (regular && bcf && (budget == 2 ||
+                                     (budget >= 5 && budget <= 7))),
+                            "invalid stream read-ahead");
+                    require((direct || ahead) == (bcf && budget <= 7),
+                            "wrong low-width BCF mode");
+                    if (bcf && budget >= 8) {
+                        require(stats.bcf_statistics == BcfStreamMode::parallel &&
+                                    used == std::min(20u, budget),
+                                "parallel stream statistics split");
                     }
                 }
                 const auto stream =

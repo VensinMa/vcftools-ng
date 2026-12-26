@@ -35,12 +35,17 @@ struct AvailableThreads {
     std::string source;
 };
 
+// Stateless BCF streams can fuse formatting with consumption. An extra
+// reader is useful only for small, regular-file scans with spare budget.
+enum class BcfStreamMode { ordinary, direct, read_ahead, parallel };
+
 struct ResourcePlan {
     unsigned total_threads = 1;
     unsigned input_threads = 0;
     unsigned compute_threads = 1;
     unsigned hts_io_threads = 0;
     unsigned hts_coordinator_threads = 0;
+    BcfStreamMode bcf_statistics = BcfStreamMode::ordinary;
     bool storage_profile_known = false;
     bool rotational_storage = false;
     bool page_cache_prefetched = false;
@@ -82,7 +87,8 @@ struct SourceOptions {
 // Includes the reader and the calling committer in the stage budget.
 ResourcePlan plan_ordered_stream_resources(
     unsigned total_threads, bool compressed, bool bcf_stream,
-    bool filtered_plain_recode_only);
+    bool filtered_plain_recode_only, bool bcf_site_stats = false,
+    bool regular_file = false);
 
 // The caller owns the selector and header until the input workers join.
 // The sample map must be in ascending input order, as in bcf_hdr_subset.

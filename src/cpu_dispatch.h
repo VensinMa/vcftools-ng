@@ -109,6 +109,15 @@ struct CpuGroup {
         return automatic == 1 && fixed == 1 && requested < physical;
     }
 
+    // Match a wide manual scan only when both jobs can have disjoint
+    // logical CPUs on two equally sized nodes with complete SMT pairs.
+    bool can_match_pair(const CpuTopology& topology, unsigned logical) const {
+        return topology.paired && topology.nodes.size() == 2 &&
+               topology.nodes[0].size() == topology.nodes[1].size() &&
+               topology.physical >= 64 && logical == 2 * topology.physical &&
+               mixed_pair(topology.physical) && 3 * requested >= 2 * topology.physical;
+    }
+
     bool allow_reader_groups(bool manual, unsigned physical) const {
         return size() == 1 || (manual && requested < physical) || mixed_pair(physical);
     }
@@ -117,8 +126,8 @@ struct CpuGroup {
     // first. Reserve headroom for a later recovery. The gate still starts
     // at the current share and cannot grow beyond the startup mask.
     unsigned ceiling(unsigned capacity, unsigned rank, bool late,
-                     unsigned logical = 0) const {
-        const auto now = share(capacity, rank, logical);
+                     unsigned logical = 0, bool match_pair = false) const {
+        const auto now = share(capacity, rank, logical, match_pair);
         if (!late || fixed || automatic <= 2 || now == 0) {
             return now;
         }
@@ -127,9 +136,14 @@ struct CpuGroup {
 
     // Fixed jobs keep their whole request. Share spare cores among default
     // jobs and keep all jobs runnable even on oversubscribed hosts.
-    unsigned share(unsigned capacity, unsigned rank, unsigned logical = 0) const {
+    unsigned share(unsigned capacity, unsigned rank, unsigned logical = 0,
+                   bool match_pair = false) const {
         if (!automatic || !capacity || rank >= automatic) {
             return 0;
+        }
+        if (match_pair && mixed_pair(capacity) && logical == 2 * capacity &&
+            3 * requested >= 2 * capacity) {
+            return requested;
         }
         const auto remaining = capacity - std::min(capacity, requested);
         const auto spare = remaining / automatic + (rank < remaining % automatic);

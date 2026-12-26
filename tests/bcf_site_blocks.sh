@@ -1,11 +1,23 @@
 #!/usr/bin/env bash
 # Exercise the same ordered BCF block scan with short and long data,
 # stateful fallbacks and early cancellation.
-set -euo pipefail
+set -Eeuo pipefail
 ng=${1:?vcftools-ng binary required}
 bcftools=${2:?bcftools required}
 work=$(mktemp -d "${TMPDIR:-/tmp}/vcftools-ng-blocks.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
+diagnostics() {
+    echo "BCF regression failed at line $1 in ${name:-setup}, threads ${n:-n/a}" >&2
+    printf 'Command %s\n' "$2" >&2
+    local recent
+    recent=$(find "$work" -name '*.stderr' -printf '%T@ %p\n' | sort -nr | sed -n '1s/^[^ ]* //p')
+    if [[ -n $recent ]]; then
+        grep -E '^(Effective threads|Storage|Selected backend|Scheduler|Stage concurrency|Error):' \
+            "$recent" >&2 || true
+        tail -n 6 "$recent" >&2
+    fi
+}
+trap 'diagnostics "$LINENO" "$BASH_COMMAND"' ERR
 export VCFTOOLS_NG_TEST_AVAILABLE_THREADS=8
 awk 'BEGIN {
     OFS="\t"
@@ -57,13 +69,46 @@ encode() {
     "$bcftools" index --csi "$work/$1.bcf"
 }
 encode base
+cp "$work/base.bcf" "$work/no-index.bcf"
 
 stats=(--counts --freq --site-depth --site-mean-depth --missing-site)
 check() {
     local name=$1 want=$2
     shift 2
     local ref="$work/$name-ref" result="$work/$name-test" n file suffix
-    "$ng" --bcf "$work/base.bcf" --threads 1 --input-backend stream "$@" --out "$ref" 2>"$ref.stderr"
+    # A forced split keeps the original generic decoder as an independent
+    # reference even when a stream can now use BCF statistics blocks.
+    VCFTOOLS_NG_TEST_COMPUTE_THREADS=1 VCFTOOLS_NG_TEST_HTS_IO_THREADS=1 \
+        "$ng" --bcf "$work/base.bcf" --threads 5 --input-backend stream "$@" --out "$ref" 2>"$ref.stderr"
+    grep -Fq 'Scheduler: bounded ordered pipeline' "$ref.log"
+    local widths=(2 8)
+    if [[ $name == all ]]; then
+        widths=(1 2 3 4 5 6 7 8 32)
+    fi
+    for n in "${widths[@]}"; do
+        VCFTOOLS_NG_TEST_AVAILABLE_THREADS=32 timeout 30s "$ng" --bcf "$work/no-index.bcf" \
+            --threads "$n" --input-backend stream "$@" --out "$result" 2>"$result.stderr"
+        grep -Fxq 'Selected backend: stream' "$result.log"
+        if [[ $want == blocks ]] && ((n < 8)); then
+            grep -Fq 'Scheduler: streaming BCF statistics blocks' "$result.log"
+            if ((n == 2 || n >= 5)); then
+                grep -Fxq 'BCF read-ahead: one queued batch' "$result.log"
+            elif grep -Fq 'BCF read-ahead:' "$result.log"; then
+                exit 1
+            fi
+        else
+            grep -Fq 'Scheduler: bounded ordered pipeline' "$result.log"
+        fi
+        for file in "$ref".*; do
+            suffix=${file#"$ref".}
+            if [[ $suffix != log && $suffix != stderr ]]; then
+                cmp "$file" "$result.$suffix"
+            fi
+        done
+        cmp <(grep -E '^(Selected samples|Kept sites|Total sites):' "$ref.log") \
+            <(grep -E '^(Selected samples|Kept sites|Total sites):' "$result.log")
+    done
+    test ! -e "$work/no-index.bcf.csi"
     for n in 4 8; do
         timeout 30s "$ng" --bcf "$work/base.bcf" --threads "$n" --input-backend indexed "$@" --out "$result" 2>"$result.stderr"
         grep -Fxq 'Selected backend: indexed-regions' "$result.log"
@@ -106,11 +151,42 @@ check thin fallback --counts --thin 50
 check mixed fallback --counts --site-pi --missing-indv
 check masked fallback --counts --recode-vcf --minDP 2
 
+# An empty stream still writes the expected headers and joins its reader.
+grep '^#' "$work/base.vcf" > "$work/empty.vcf"
+"$bcftools" view --no-version -Ob -o "$work/empty.bcf" "$work/empty.vcf"
+for n in 1 2 5 8; do
+    timeout 20s "$ng" --threads "$n" --bcf "$work/empty.bcf" --counts \
+        --input-backend stream --out "$work/empty$n" 2>"$work/empty$n.err"
+    grep -Fxq 'Total sites: 0' "$work/empty$n.log"
+    test "$(wc -l < "$work/empty$n.frq.count")" = 1
+done
+
 # A worker error must stop the producers, preserve the previous file,
 # and roll back every new artifact, including when a block was already written.
 awk 'BEGIN{FS=OFS="\t"} !/^#/ && $3=="telomere" && $1=="chr2" {$NF="1/0/1:1"} {print}' \
     "$work/base.vcf" > "$work/bad.vcf"
 encode bad
+# A consumer error after earlier commits must also wake a full read-ahead
+# mailbox. A truncated stream must wake a consumer waiting for its next batch.
+head -c "$(( $(stat -c %s "$work/base.bcf") / 2 ))" "$work/base.bcf" > "$work/truncated.bcf"
+for file in bad truncated; do
+    for n in 1 2 5 8; do
+        prefix="$work/stream-failed-$file-$n"
+        printf 'prior\n' > "$prefix.frq.count"
+        rc=0
+        timeout 20s "$ng" --threads "$n" --bcf "$work/$file.bcf" --input-backend stream \
+            "${stats[@]}" --out "$prefix" 2>"$prefix.stderr" || rc=$?
+        test "$rc" -eq 1
+        if [[ $file == bad ]]; then
+            grep -Fq 'Polyploid genotype' "$prefix.stderr"
+        else
+            grep -Fq 'truncated, malformed, or unreadable' "$prefix.stderr"
+        fi
+        printf 'prior\n' | cmp - "$prefix.frq.count"
+        test ! -e "$prefix.ldepth"
+        test ! -e "$prefix.frq"
+    done
+done
 for mode in bad range output; do
     file=base
     envargs=()

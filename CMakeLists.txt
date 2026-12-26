@@ -279,6 +279,8 @@ if(BUILD_TESTING)
       )
       set_tests_properties(${selection_test} PROPERTIES TIMEOUT 60)
     endforeach()
+    # Includes indexed/streamed equivalence, damaged files and cancellation.
+    set_tests_properties(bcf_site_blocks PROPERTIES TIMEOUT 180)
     add_test(
       NAME indexed_shard_queue
       COMMAND

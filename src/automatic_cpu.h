@@ -97,13 +97,10 @@ public:
         const auto start = std::chrono::steady_clock::now();
         bool joined = join(allowed, group_limit, fixed ? limit : 0);
         elastic_ = joined && !fixed && hints.elastic;
-        auto existing = region(masks);
-        existing.l_len = placement - masks;
         // A live reservation distinguishes a late arrival from a burst
         // still registering. Only scans with a reader gate can use headroom.
-        const bool late = joined && !fixed &&
-            (elastic_ || (hints.adaptive && limit >= 32)) &&
-            fcntl(fd_, F_OFD_GETLK, &existing) == 0 && existing.l_type != F_UNLCK;
+        const bool occupied = joined && !fixed && peer_placed();
+        const bool late = occupied && (elastic_ || (hints.adaptive && limit >= 32));
         auto topology = physical_nodes(allowed);
         if (!topology.physical) {
             // A missing sysfs topology must not cause jobs to collide on
@@ -123,17 +120,7 @@ public:
         CpuGroup group;
         unsigned rank = 0;
         if (joined && !fixed) {
-            // Only default jobs need time to discover simultaneous starts.
-            std::this_thread::sleep_until(start + std::chrono::milliseconds(3));
-            joined = snapshot(group, rank);
-            for (int i = 0; joined && group.size() > 1 && i < 3; ++i) {
-                const auto before = group.size();
-                std::this_thread::sleep_for(std::chrono::milliseconds(5));
-                joined = snapshot(group, rank);
-                if (group.size() == before) {
-                    break;
-                }
-            }
+            joined = await_peers(start, occupied);
         }
         std::vector<unsigned> load(CPU_SETSIZE);
         joined = joined && begin_placement() && snapshot(group, rank, &load);
@@ -147,8 +134,10 @@ public:
         capacity_ = capacity;
         const auto visible = static_cast<unsigned>(CPU_COUNT(&allowed));
         logical_ = std::min(visible, group_limit);
-        const auto share = fixed ? limit : group.share(capacity, rank, logical_);
-        const auto width = fixed ? limit : group.ceiling(capacity, rank, late, logical_);
+        const bool wide_pair = joined && group.can_match_pair(topology, logical_);
+        match_pair_ = wide_pair && !fixed && hints.adaptive && capacity == topology.physical;
+        const auto share = fixed ? limit : group.share(capacity, rank, logical_, match_pair_);
+        const auto width = fixed ? limit : group.ceiling(capacity, rank, late, logical_, match_pair_);
         cpu_layout::Cpus result;
         if (!fixed && joined && use_count_smt(topology.physical, visible,
                                                hints.count_smt_budget, group.size(), topology.paired)) {
@@ -159,9 +148,11 @@ public:
             }
             std::cerr << "Automatic SMT: large indexed counts\n";
         } else {
-            // When peers are known, keep remaining cores together so
-            // another command can still fit on a single node.
-            if (group.size() == 1 && width < topology.physical) {
+            // Keep a wide manual job balanced if the matching default
+            // job is still registering. Never displace an existing mask.
+            const bool first_in_pair = fixed && wide_pair &&
+                std::none_of(load.begin(), load.end(), [](unsigned n) { return n != 0; });
+            if ((group.size() == 1 || first_in_pair) && width < topology.physical) {
                 result = balanced_split(topology.nodes, width);
             }
             if (result.empty() && !group.fixed && width == share) {
@@ -264,7 +255,8 @@ public:
         unsigned rank = 0;
         if (tracks_readers() && snapshot(group, rank)) {
             const auto desired = group.size() == 1 ? initial_.size() :
-                std::min<std::size_t>(initial_.size(), group.share(capacity_, rank, logical_));
+                std::min<std::size_t>(initial_.size(),
+                    group.share(capacity_, rank, logical_, match_pair_));
             if (elastic_ && desired != reserved_) {
                 resize_reservation(static_cast<unsigned>(desired), changed);
             }
@@ -296,6 +288,7 @@ private:
     unsigned logical_ = 0;
 
     bool elastic_ = false;
+    bool match_pair_ = false;
     CpuTopology topology_;
     cpu_layout::Cpus initial_;
     unsigned reserved_ = 0;
@@ -418,6 +411,41 @@ private:
         lock.l_start = base_ + offset;
         lock.l_len = 1;
         return lock;
+    }
+
+    bool peer_placed() const {
+        auto lock = region(masks);
+        lock.l_len = placement - masks;
+        return !fcntl(fd_, F_OFD_GETLK, &lock) && lock.l_type != F_UNLCK;
+    }
+
+    // Default commands discover a startup burst together. The first
+    // reservation can release its peers immediately. Never wait for
+    // a missing participant or make an explicit -t request wait.
+    bool await_peers(std::chrono::steady_clock::time_point start, bool occupied) const {
+        using namespace std::chrono;
+        constexpr auto quiet = microseconds(4500);
+        const auto deadline = start + milliseconds(18);
+        CpuGroup group;
+        unsigned rank = 0;
+        if (!snapshot(group, rank)) {
+            return false;
+        }
+        auto until = start + (group.size() > 1 ? quiet : milliseconds(3));
+        while (steady_clock::now() < until) {
+            const auto previous = group.size();
+            std::this_thread::sleep_until(std::min(until, steady_clock::now() + microseconds(500)));
+            if (!snapshot(group, rank)) {
+                return false;
+            }
+            if (group.size() > previous) {
+                until = std::min(deadline, steady_clock::now() + quiet);
+            }
+            if (!occupied && !group.fixed && group.size() > 1 && peer_placed()) {
+                break;
+            }
+        }
+        return true;
     }
 
     // Serialize only the lookup and reservation of free cores. Never

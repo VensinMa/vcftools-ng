@@ -90,10 +90,30 @@ ResourcePlan plan_stream_resources(
 
 ResourcePlan plan_ordered_stream_resources(
     unsigned total_threads, bool compressed, bool bcf_stream,
-    bool filtered_plain_recode_only) {
+    bool filtered_plain_recode_only, bool bcf_site_stats,
+    bool regular_file) {
     ResourcePlan plan;
     plan.total_threads = std::max(1u, total_threads);
     plan.input_threads = 1;
+    if (bcf_stream && bcf_site_stats && !filtered_plain_recode_only) {
+        // At low widths avoid waking a compute pool for each tiny slice.
+        // Account for the caller, optional record reader and the extra
+        // HTSlib coordinator whenever parallel decompression is active.
+        const auto n = plan.total_threads;
+        if (n <= 7) {
+            const bool ahead = regular_file && (n == 2 || n >= 5);
+            plan.bcf_statistics = ahead ? BcfStreamMode::read_ahead
+                                        : BcfStreamMode::direct;
+            plan.compute_threads = 0;
+            const unsigned reserved = ahead ? 3u : 2u;
+            if (compressed && n > reserved) {
+                plan.hts_io_threads = std::min(3u, n - reserved);
+                plan.hts_coordinator_threads = 1;
+            }
+            return plan;
+        }
+        plan.bcf_statistics = BcfStreamMode::parallel;
+    }
     if (plan.total_threads == 1) {
         // The calling thread reads, computes, and commits synchronously.
         plan.compute_threads = 0;
@@ -111,10 +131,13 @@ ResourcePlan plan_ordered_stream_resources(
     // large pools do. For filtered BCF -> plain VCF alone, 4 decompressors
     // and 9 compute workers reached the measured throughput plateau. Keep
     // the user's CPU allowance intact for affinity and diagnostics.
-    const unsigned concurrency =
-        compressed && bcf_stream && filtered_plain_recode_only
-            ? std::min(16u, plan.total_threads)
-            : plan.total_threads;
+    unsigned concurrency = plan.total_threads;
+    if (compressed && bcf_stream && filtered_plain_recode_only) {
+        concurrency = std::min(16u, concurrency);
+    } else if (plan.bcf_statistics == BcfStreamMode::parallel) {
+        // The sequential BCF decoder saturates before a large pool does.
+        concurrency = std::min(20u, concurrency);
+    }
     const unsigned stage_budget = concurrency - 2;
     if (bcf_stream && stage_budget > 2) {
         const unsigned decode_share = 1u + (concurrency - 1u) / 4u;
@@ -839,7 +862,8 @@ ResourcePlan plan_resources(
     std::optional<bool> rotational = std::nullopt,
     bool page_cache_prefetched = false,
     bool bcf_stream = false,
-    bool filtered_plain_recode_only = false) {
+    bool filtered_plain_recode_only = false,
+    bool bcf_site_stats = false, bool regular_file = false) {
     ResourcePlan plan;
     plan.total_threads = std::max(1u, requested_threads);
     plan.storage_profile_known = rotational.has_value();
@@ -873,7 +897,8 @@ ResourcePlan plan_resources(
     } else {
         const ResourcePlan stream = plan_ordered_stream_resources(
             plan.total_threads, compressed_stream, bcf_stream,
-            filtered_plain_recode_only);
+            filtered_plain_recode_only, bcf_site_stats, regular_file);
+        plan.bcf_statistics = stream.bcf_statistics;
         plan.input_threads = stream.input_threads;
         plan.hts_io_threads = stream.hts_io_threads;
         plan.hts_coordinator_threads =
@@ -888,6 +913,9 @@ ResourcePlan plan_resources(
         "VCFTOOLS_NG_TEST_HTS_IO_THREADS");
     const bool any_override = input_override || compute_override ||
                               hts_io_override;
+    if (any_override) {
+        plan.bcf_statistics = BcfStreamMode::ordinary;
+    }
     if (any_override &&
         (!compute_override ||
          input_override.has_value() == hts_io_override.has_value())) {
@@ -1251,10 +1279,14 @@ public:
                 static_cast<int>(kPlainStreamBufferBytes)) != 0) {
             fail("Could not enlarge the Plain VCF stream buffer: " + path_);
         }
+        std::error_code ec;
+        const bool regular = bcf_stream && options.bcf_site_stats &&
+            std::filesystem::is_regular_file(path_, ec);
         resources_ = plan_resources(
             options.total_threads, false, compressed, false,
             detect_rotational_storage(path_), false, bcf_stream,
-            options.filtered_plain_recode_only);
+            options.filtered_plain_recode_only, options.bcf_site_stats, regular);
+        target_ = std::clamp<std::size_t>(options.target_batch_records, 1, 4096);
         if (resources_.hts_io_threads > 0 &&
             hts_set_threads(
                 input_.get(),
@@ -1264,13 +1296,52 @@ public:
         header_ = read_header(input_.get(), path_);
         project_gt_ = options.project_ld_gt &&
                       format != nullptr && format->format == vcf;
-        reuse_records_ = bcf_stream && compressed &&
-                         options.filtered_plain_recode_only;
+        reuse_records_ = (bcf_stream && compressed && options.filtered_plain_recode_only) ||
+            resources_.bcf_statistics == BcfStreamMode::read_ahead ||
+            resources_.bcf_statistics == BcfStreamMode::parallel;
         fallback_reason_ = std::move(fallback_reason);
     }
 
     bcf_hdr_t* header() const noexcept override {
         return header_.get();
+    }
+
+    bool uses_blocks() const noexcept override {
+        return resources_.bcf_statistics == BcfStreamMode::direct ||
+               resources_.bcf_statistics == BcfStreamMode::read_ahead;
+    }
+
+    void run_blocks(const BlockFactory& factory) override {
+        if (resources_.bcf_statistics == BcfStreamMode::read_ahead) {
+            run_ahead(factory);
+            release_workers();
+            return;
+        }
+        RecordPtr record(bcf_init());
+        if (!record) {
+            fail("Could not allocate BCF statistics record");
+        }
+        std::unique_ptr<IndexedBlock> block;
+        std::size_t count = 0;
+        int status = 0;
+        while ((status = bcf_read(input_.get(), header_.get(), record.get())) >= 0) {
+            if (!block) {
+                block = factory(0);
+            }
+            ++count;
+            if (block->append(record.get()) >= kMib || count >= target_) {
+                block->commit();
+                block.reset();
+                count = 0;
+            }
+        }
+        if (status < -1) {
+            fail("HTSlib reported a truncated, malformed, or unreadable variant stream: " + path_);
+        }
+        if (block) {
+            block->commit();
+        }
+        release_workers();
     }
 
     std::vector<RecordPtr> next_batch(
@@ -1353,6 +1424,80 @@ public:
     }
 
 private:
+    // At most one batch in the mailbox and one in each thread. Only the
+    // caller touches the output transaction. Never read ahead on a pipe
+    // where cancellation could leave the reader blocked indefinitely.
+    void run_ahead(const BlockFactory& factory) {
+        std::mutex mutex;
+        std::condition_variable cv;
+        std::vector<RecordPtr> slot;
+        std::exception_ptr error;
+        bool done = false;
+        std::thread reader([&] {
+            try {
+                for (;;) {
+                    auto batch = next_batch(std::min<std::size_t>(target_, 256));
+                    std::unique_lock lock(mutex);
+                    cv.wait(lock, [&] { return slot.empty() || done; });
+                    if (done) {
+                        return;
+                    }
+                    done = batch.empty();
+                    slot.swap(batch);
+                    cv.notify_one();
+                    if (done) {
+                        return;
+                    }
+                }
+            } catch (...) {
+                std::lock_guard lock(mutex);
+                error = std::current_exception();
+                done = true;
+                cv.notify_one();
+            }
+        });
+        try {
+            for (;;) {
+                std::vector<RecordPtr> records;
+                {
+                    std::unique_lock lock(mutex);
+                    cv.wait(lock, [&] { return !slot.empty() || done; });
+                    if (done) {
+                        break;
+                    }
+                    records.swap(slot);
+                    cv.notify_one();
+                }
+                std::unique_ptr<IndexedBlock> block;
+                for (const auto& record : records) {
+                    if (!block) {
+                        block = factory(0);
+                    }
+                    if (block->append(record.get()) >= kMib) {
+                        block->commit();
+                        block.reset();
+                    }
+                }
+                if (block) {
+                    block->commit();
+                }
+                recycle_records(records);
+            }
+        } catch (...) {
+            {
+                std::lock_guard lock(mutex);
+                done = true;
+            }
+            cv.notify_one();
+            reader.join();
+            throw;
+        }
+        reader.join();
+        if (error) {
+            std::rethrow_exception(error);
+        }
+    }
+
     int read_ld_line(bcf1_t* record) {
         auto& line = raw_.value;
         const int status = hts_getline(input_.get(), '\n', &line);
@@ -1377,6 +1522,7 @@ private:
     HeaderPtr header_;
     ResourcePlan resources_;
     std::string fallback_reason_;
+    std::size_t target_ = 0;
     bool reuse_records_ = false;
     std::mutex recycle_mutex_;
     std::vector<std::vector<RecordPtr>> recycled_;
