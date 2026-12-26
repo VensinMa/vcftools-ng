@@ -193,12 +193,8 @@ public:
                 group.allow_reader_groups(fixed, std::min(group_limit, topology.physical))) {
                 cache_nodes_ = topology.occupied_nodes(result);
             }
-        }
-        if (joined && !fixed) {
             reserved_ = static_cast<unsigned>(result.size());
-            if (elastic_) {
-                topology_ = std::move(topology);
-            }
+            topology_ = std::move(topology);
         }
         if (!fixed) {
             std::cerr << "Auto peers: " << group.automatic << '\n';
@@ -215,6 +211,45 @@ public:
         (void)fixed;
         (void)hints;
         return {};
+#endif
+    }
+
+    // Before starting a bounded stream, reuse a smaller set of its own
+    // CPUs if all workers fit on one node. Never enlarge an inherited
+    // mask or displace an existing peer to achieve locality.
+    bool localize_stream(unsigned width) {
+#if defined(__linux__) && defined(F_OFD_SETLK)
+        if (fd_ < 0 || !width || width >= initial_.size() ||
+            topology_.occupied_nodes(initial_) < 2) {
+            return false;
+        }
+        cpu_set_t current;
+        if (sched_getaffinity(0, sizeof(current), &current) != 0 ||
+            static_cast<std::size_t>(CPU_COUNT(&current)) != initial_.size() ||
+            !std::all_of(initial_.begin(), initial_.end(),
+                         [&](unsigned cpu) { return CPU_ISSET(cpu, &current); })) {
+            return false;
+        }
+        cpu_layout::Cpus selected;
+        resize_reservation(width, selected, true);
+        if (selected.empty()) {
+            return false;
+        }
+        cpu_set_t target;
+        CPU_ZERO(&target);
+        for (auto cpu : selected) {
+            CPU_SET(cpu, &target);
+        }
+        if (sched_setaffinity(0, sizeof(target), &target) != 0) {
+            leave();
+            return false;
+        }
+        initial_ = std::move(selected);
+        cache_nodes_ = 0;
+        return true;
+#else
+        (void)width;
+        return false;
 #endif
     }
 
@@ -294,11 +329,13 @@ private:
     unsigned reserved_ = 0;
     unsigned cache_nodes_ = 0;
 
-    void resize_reservation(unsigned width, cpu_layout::Cpus& changed) {
+    void resize_reservation(unsigned width, cpu_layout::Cpus& changed,
+                            bool single_node = false) {
         CpuGroup group;
         unsigned rank = 0;
         std::vector<unsigned> load(CPU_SETSIZE);
-        // Leave a busy startup transaction alone. The next poll retries.
+        // Leave a busy startup transaction alone. Adaptive readers can
+        // retry at the next poll.
         if (!begin_placement(false)) {
             return;
         }
@@ -307,7 +344,7 @@ private:
         if (snapshot(group, rank, &load)) {
             const bool balance = match_pair_ && group.can_match_pair(topology_, logical_);
             auto next = place_job(topology_, width, load, initial_, balance);
-            if (!next.empty() &&
+            if (!next.empty() && (!single_node || topology_.local_cores(next)) &&
                 std::includes(initial_.begin(), initial_.end(), next.begin(), next.end())) {
                 auto release = region(masks + slot_ * CPU_SETSIZE);
                 release.l_type = F_UNLCK;

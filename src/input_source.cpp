@@ -88,6 +88,8 @@ ResourcePlan plan_stream_resources(
     return plan;
 }
 
+constexpr unsigned kBcfRecodeConcurrency = 24;
+
 ResourcePlan plan_ordered_stream_resources(
     unsigned total_threads, bool compressed, bool bcf_stream,
     bool filtered_plain_recode_only, bool bcf_site_stats,
@@ -139,7 +141,7 @@ ResourcePlan plan_ordered_stream_resources(
     // Full BCF scans reach a throughput plateau before exhausting it.
     unsigned concurrency = plan.total_threads;
     if (bcf_recode) {
-        concurrency = std::min(24u, concurrency);
+        concurrency = std::min(kBcfRecodeConcurrency, concurrency);
     } else if (plan.bcf_statistics == BcfStreamMode::parallel) {
         concurrency = std::min(20u, concurrency);
     }
@@ -1301,6 +1303,13 @@ public:
             options.total_threads, false, compressed, false,
             detect_rotational_storage(path_), false, bcf_stream,
             options.filtered_plain_recode_only, options.bcf_site_stats, regular);
+        // All stream workers, including HTSlib's decompression pool,
+        // inherit this placement. Keep the user's CPU ceiling unchanged.
+        if (bcf_stream && compressed && options.filtered_plain_recode_only &&
+            resources_.input_threads == 1 && options.jobs &&
+            options.jobs->localize_stream(kBcfRecodeConcurrency)) {
+            std::cerr << "BCF stream CPUs on one NUMA node: " << kBcfRecodeConcurrency << '\n';
+        }
         target_ = std::clamp<std::size_t>(options.target_batch_records, 1, 4096);
         if (resources_.hts_io_threads > 0 &&
             hts_set_threads(

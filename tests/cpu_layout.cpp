@@ -200,6 +200,13 @@ void dispatch() {
     require(host.occupied_nodes({}) == 0 && host.occupied_nodes({96, 143}) == 1 &&
                 host.occupied_nodes({48, 96}) == 2,
             "node membership must include non-representative CPUs");
+    require(host.local_cores(parse_list("0-23")) &&
+                host.local_cores(parse_list("144-167")) &&
+                host.local_cores({2, 3, 96, 97}) &&
+                !host.local_cores({}) && !host.local_cores({0, 96}) &&
+                !host.local_cores({2, 48}) && !host.local_cores({192}) &&
+                !host.local_cores(parse_list("0-48")),
+            "local stream placement needs distinct cores from a single node");
     load[47] = 0;
     load[96] = 1;
     const auto uneven_peer = place_job(host, 64, load, {}, true);

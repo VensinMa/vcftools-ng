@@ -24,22 +24,46 @@ struct CpuTopology {
                physical >= 64 && logical == 2 * physical;
     }
 
-    // A job that arrived second may be running entirely on SMT siblings.
-    // Count the nodes used by its actual mask, not just core representatives.
+    // A job can be running entirely on SMT siblings. The supplied
+    // mask is sorted and may omit a core's representative CPU.
+    bool uses_core(unsigned leader, const cpu_layout::Cpus& cpus) const {
+        if (leader >= siblings.size()) {
+            return false;
+        }
+        const auto& core = siblings[leader];
+        return std::any_of(core.begin(), core.end(), [&](unsigned cpu) {
+            return std::binary_search(cpus.begin(), cpus.end(), cpu);
+        });
+    }
+
     unsigned occupied_nodes(const cpu_layout::Cpus& cpus) const {
         unsigned count = 0;
         for (const auto& node : nodes) {
             count += std::any_of(node.begin(), node.end(), [&](unsigned leader) {
-                if (leader >= siblings.size()) {
-                    return false;
-                }
-                const auto& core = siblings[leader];
-                return std::any_of(core.begin(), core.end(), [&](unsigned cpu) {
-                    return std::binary_search(cpus.begin(), cpus.end(), cpu);
-                });
+                return uses_core(leader, cpus);
             });
         }
         return count;
+    }
+
+    // A narrow pool may fit within one node only if each worker can
+    // still use a distinct physical core.
+    bool local_cores(const cpu_layout::Cpus& cpus) const {
+        if (cpus.empty()) {
+            return false;
+        }
+        for (const auto& node : nodes) {
+            if (node.size() < cpus.size()) {
+                continue;
+            }
+            const auto cores = std::count_if(node.begin(), node.end(), [&](unsigned leader) {
+                return uses_core(leader, cpus);
+            });
+            if (static_cast<std::size_t>(cores) == cpus.size()) {
+                return true;
+            }
+        }
+        return false;
     }
 };
 
