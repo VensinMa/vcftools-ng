@@ -98,6 +98,14 @@ for n in 1 2 5 8; do
         cmp "/work/scan1.$suffix" "/work/scan$n.$suffix"
     done
 done
+# Old build headers must not compile the default CPU scheduler out of
+# the portable binary. These containers run one job with no thread flag.
+"$package_root/bin/vcftools-ng" --bcf /work/scan.bcf --counts \
+    --out /work/default 2>/work/default.stderr
+grep -Fxq 'Auto peers: 1' /work/default.log
+grep -Fxq 'CPU group jobs: 1' /work/default.log
+grep -Fxq 'CPU group explicit: 0' /work/default.log
+cmp /work/scan1.frq.count /work/default.frq.count
 test ! -e /work/scan.bcf.csi
 printf 'PORTABLE_PASS %s\n' "$(
     . /etc/os-release

@@ -14,6 +14,13 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+# Older x86-64 glibc headers (including manylinux2014) expose the Linux
+# OFD lock commands only in large-file mode. Keep scheduler support in
+# portable builds and use the same file ABI for the tests and executable.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SIZEOF_VOID_P EQUAL 8)
+  add_compile_definitions(_FILE_OFFSET_BITS=64)
+endif()
+
 set(HTSLIB_ROOT "" CACHE PATH "HTSlib installation or build directory")
 option(VCFTOOLS_NG_ENABLE_IPO "Enable supported release IPO/LTO" ON)
 set(VCFTOOLS_NG_PGO "OFF" CACHE STRING "PGO mode: OFF, GENERATE, or USE")
@@ -196,6 +203,13 @@ if(BUILD_TESTING)
     add_test(NAME numa_batch COMMAND "${Python3_EXECUTABLE}" -B
              "${CMAKE_CURRENT_SOURCE_DIR}/tests/numa_batch.py")
     set_tests_properties(numa_batch PROPERTIES TIMEOUT 60)
+    if(Python3_VERSION VERSION_GREATER_EQUAL 3.10)
+      foreach(check IN ITEMS install_shared v1_release)
+        add_test(NAME "${check}" COMMAND "${Python3_EXECUTABLE}" -B
+                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/${check}.py")
+        set_tests_properties("${check}" PROPERTIES TIMEOUT 30)
+      endforeach()
+    endif()
     add_executable(reader_gate_test tests/reader_gate.cpp)
     target_include_directories(reader_gate_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_compile_options(reader_gate_test PRIVATE -Wall -Wextra -Wpedantic)

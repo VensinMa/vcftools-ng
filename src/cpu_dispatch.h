@@ -18,6 +18,29 @@ struct CpuTopology {
     std::vector<cpu_layout::Cpus> siblings;
     unsigned physical = 0;
     bool paired = true;
+
+    bool supports_wide_pair(unsigned logical) const {
+        return paired && nodes.size() == 2 && nodes[0].size() == nodes[1].size() &&
+               physical >= 64 && logical == 2 * physical;
+    }
+
+    // A job that arrived second may be running entirely on SMT siblings.
+    // Count the nodes used by its actual mask, not just core representatives.
+    unsigned occupied_nodes(const cpu_layout::Cpus& cpus) const {
+        unsigned count = 0;
+        for (const auto& node : nodes) {
+            count += std::any_of(node.begin(), node.end(), [&](unsigned leader) {
+                if (leader >= siblings.size()) {
+                    return false;
+                }
+                const auto& core = siblings[leader];
+                return std::any_of(core.begin(), core.end(), [&](unsigned cpu) {
+                    return std::binary_search(cpus.begin(), cpus.end(), cpu);
+                });
+            });
+        }
+        return count;
+    }
 };
 
 // Partition the allowed CPUs by shared cache. Lookup returns the kernel's
@@ -112,10 +135,8 @@ struct CpuGroup {
     // Match a wide manual scan only when both jobs can have disjoint
     // logical CPUs on two equally sized nodes with complete SMT pairs.
     bool can_match_pair(const CpuTopology& topology, unsigned logical) const {
-        return topology.paired && topology.nodes.size() == 2 &&
-               topology.nodes[0].size() == topology.nodes[1].size() &&
-               topology.physical >= 64 && logical == 2 * topology.physical &&
-               mixed_pair(topology.physical) && 3 * requested >= 2 * topology.physical;
+        return topology.supports_wide_pair(logical) && mixed_pair(topology.physical) &&
+               3 * requested >= 2 * topology.physical;
     }
 
     bool allow_reader_groups(bool manual, unsigned physical) const {
@@ -269,6 +290,16 @@ inline cpu_layout::Cpus place_job(const CpuTopology& topology, unsigned width,
             const auto& cpu = candidates[i++];
             available[cpu.node].push_back(cpu.cpu);
         } while (i < candidates.size() && candidates[i].cost == cost);
+        // Before a peer reserves its mask, or when it owns one CPU
+        // per core, all first choices cost the same. Split a wide job
+        // across nodes without skipping any cheaper physical core.
+        if (distribute_smt && result.empty() && i == topology.physical &&
+            (cost == Cost{} || cost == Cost{0, 0, 1})) {
+            auto balanced = balanced_split(available, width);
+            if (!balanced.empty()) {
+                return balanced;
+            }
+        }
         // This job may have taken the last free physical cores on
         // several nodes. Supplement those cores with idle siblings on
         // the least populated of the same nodes, at equal cost only.

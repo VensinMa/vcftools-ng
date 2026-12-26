@@ -135,7 +135,10 @@ public:
         const auto visible = static_cast<unsigned>(CPU_COUNT(&allowed));
         logical_ = std::min(visible, group_limit);
         const bool wide_pair = joined && group.can_match_pair(topology, logical_);
-        match_pair_ = wide_pair && !fixed && hints.adaptive && capacity == topology.physical;
+        // A large scan that started alone can also meet a later explicit
+        // job. Only an elastic scan can change an existing reservation.
+        match_pair_ = !fixed && hints.adaptive && capacity == topology.physical &&
+            (wide_pair || (elastic_ && group.size() == 1 && topology.supports_wide_pair(logical_)));
         const auto share = fixed ? limit : group.share(capacity, rank, logical_, match_pair_);
         const auto width = fixed ? limit : group.ceiling(capacity, rank, late, logical_, match_pair_);
         cpu_layout::Cpus result;
@@ -168,8 +171,9 @@ public:
                 }
             }
             if (result.empty()) {
-                const bool distribute_smt = !fixed && hints.adaptive && width >= 32 &&
-                    group.mixed_pair(capacity) && width > capacity - group.requested;
+                const bool distribute_smt = (fixed && wide_pair) ||
+                    (!fixed && hints.adaptive && width >= 32 &&
+                     group.mixed_pair(capacity) && width > capacity - group.requested);
                 result = place_job(topology, width, load, {}, distribute_smt);
             }
         }
@@ -187,11 +191,7 @@ public:
             // jobs have reserved all cores. Keep the process budget.
             if (result.size() >= 32 && result.size() <= topology.physical &&
                 group.allow_reader_groups(fixed, std::min(group_limit, topology.physical))) {
-                for (const auto& node : topology.nodes) {
-                    cache_nodes_ += std::any_of(node.begin(), node.end(), [&](auto cpu) {
-                        return std::binary_search(result.begin(), result.end(), cpu);
-                    });
-                }
+                cache_nodes_ = topology.occupied_nodes(result);
             }
         }
         if (joined && !fixed) {
@@ -305,7 +305,8 @@ private:
         auto unlock = region(placement);
         unlock.l_type = F_UNLCK;
         if (snapshot(group, rank, &load)) {
-            auto next = place_job(topology_, width, load, initial_);
+            const bool balance = match_pair_ && group.can_match_pair(topology_, logical_);
+            auto next = place_job(topology_, width, load, initial_, balance);
             if (!next.empty() &&
                 std::includes(initial_.begin(), initial_.end(), next.begin(), next.end())) {
                 auto release = region(masks + slot_ * CPU_SETSIZE);

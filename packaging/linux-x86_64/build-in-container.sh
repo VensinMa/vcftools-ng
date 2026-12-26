@@ -6,6 +6,8 @@ readonly version
 readonly htslib_version=1.24
 readonly bcftools_version=1.24
 readonly libdeflate_version=1.25
+readonly lapack_version=3.12.0
+readonly lapack_sha256=eac9570f8e0ad6f30ce4b963f4f033f0f643e7c3912fc9ee6cd99120675ad48b
 readonly htslib_sha256=28a8de191381c7a97a35675ceac76fa1ea95e7b678d6a2e9d600a7874e4077de
 readonly bcftools_sha256=8caddc22610ee2851666047c859bb91da0c1e32d0c2ec553db6f153ad130e46f
 readonly libdeflate_sha256=d11473c1ad4c57d874695e8026865e38b47116bbcb872bfc622ec8f37a86017d
@@ -21,22 +23,20 @@ mkdir -p "${work_directory}/downloads" "${dependency_prefix}" \
 
 # A pre-provisioned manylinux build image can run with networking disabled.
 if [[ ! -x /opt/rh/devtoolset-11/root/usr/bin/g++ ]] ||
-    ! rpm -q blas-devel lapack-devel zlib-devel >/dev/null; then
-    yum install -y \
-        blas-devel \
-        devtoolset-11-gcc-c++ \
-        lapack-devel \
-        zlib-devel \
-        >/dev/null
+    ! rpm -q zlib-devel >/dev/null; then
+    yum install -y devtoolset-11-gcc-c++ zlib-devel >/dev/null
 fi
 
 # shellcheck source=/dev/null
 source /opt/rh/devtoolset-11/enable
 export CC=gcc
 export CXX=g++
+if ! command -v gfortran >/dev/null; then
+    yum install -y devtoolset-11-gcc-gfortran >/dev/null
+fi
 
 if [[ -d /source-archives ]]; then
-    for name in htslib.tar.bz2 bcftools.tar.bz2 libdeflate.tar.gz; do
+    for name in htslib.tar.bz2 bcftools.tar.bz2 libdeflate.tar.gz lapack.tar.gz; do
         cp "/source-archives/$name" "${work_directory}/downloads/$name"
     done
 else
@@ -49,6 +49,9 @@ else
     curl -fsSL \
         "https://github.com/ebiggers/libdeflate/archive/refs/tags/v${libdeflate_version}.tar.gz" \
         -o "${work_directory}/downloads/libdeflate.tar.gz"
+    curl -fsSL \
+        "https://archive.ubuntu.com/ubuntu/pool/main/l/lapack/lapack_${lapack_version}.orig.tar.gz" \
+        -o "${work_directory}/downloads/lapack.tar.gz"
 fi
 
 echo "${htslib_sha256}  ${work_directory}/downloads/htslib.tar.bz2" \
@@ -58,6 +61,10 @@ echo "${bcftools_sha256}  ${work_directory}/downloads/bcftools.tar.bz2" \
 echo "${libdeflate_sha256}  ${work_directory}/downloads/libdeflate.tar.gz" \
     | sha256sum --check --status
 
+echo "${lapack_sha256}  ${work_directory}/downloads/lapack.tar.gz" \
+    | sha256sum --check --status
+
+tar -xzf "${work_directory}/downloads/lapack.tar.gz" -C "${work_directory}"
 tar -xjf "${work_directory}/downloads/htslib.tar.bz2" -C "${work_directory}"
 tar -xjf "${work_directory}/downloads/bcftools.tar.bz2" -C "${work_directory}"
 tar -xzf "${work_directory}/downloads/libdeflate.tar.gz" -C "${work_directory}"
@@ -109,6 +116,21 @@ make -j"$(nproc)" >/dev/null
 make install >/dev/null
 popd >/dev/null
 
+# CMake probes complex routines even though PCA uses double precision.
+# Rebuild the reference BLAS/LAPACK pair used for
+# the locked PCA outputs. A host library can change eigenvector signs
+# and near-null eigenspaces even with the same covariance matrix.
+cmake \
+    -S "${work_directory}/lapack-${lapack_version}" \
+    -B "${work_directory}/lapack-build" \
+    -DBUILD_SHARED_LIBS=ON -DBUILD_TESTING=OFF \
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.6 \
+    "-DCMAKE_Fortran_FLAGS_RELEASE=-O2 -ffp-contract=off" \
+    -DCMAKE_INSTALL_PREFIX="${dependency_prefix}" -DCMAKE_INSTALL_LIBDIR=lib \
+    -DCMAKE_SKIP_INSTALL_RPATH=ON >/dev/null
+cmake --build "${work_directory}/lapack-build" --parallel "$(nproc)" >/dev/null
+cmake --install "${work_directory}/lapack-build" >/dev/null
+
 cmake \
     -S /source \
     -B "${work_directory}/build" \
@@ -116,6 +138,7 @@ cmake \
     -DBUILD_TESTING=OFF \
     -DCMAKE_EXE_LINKER_FLAGS=-Wl,--disable-new-dtags \
     -DVCFTOOLS_NG_DEFER_LAPACK=OFF \
+    -DBLA_VENDOR=Generic -DCMAKE_PREFIX_PATH="${dependency_prefix}" \
     -DCMAKE_INSTALL_PREFIX="${package_root}" \
     -DCMAKE_INSTALL_BINDIR=libexec \
     "-DCMAKE_INSTALL_RPATH=\$ORIGIN/../lib" \
@@ -137,6 +160,8 @@ cp "${work_directory}/htslib-${htslib_version}/LICENSE" \
     "${package_root}/LICENSES/HTSlib-LICENSE"
 cp "${work_directory}/bcftools-${bcftools_version}/LICENSE" \
     "${package_root}/LICENSES/BCFtools-LICENSE"
+cp "${work_directory}/lapack-${lapack_version}/LICENSE" \
+    "${package_root}/LICENSES/LAPACK-LICENSE"
 cp "${work_directory}/libdeflate-${libdeflate_version}/COPYING" \
     "${package_root}/LICENSES/libdeflate-LICENSE"
 
@@ -179,6 +204,9 @@ while ((queue_index < ${#dependency_queue[@]})); do
     )
 done
 
+for library in libblas.so.3 liblapack.so.3; do
+    cmp "${dependency_prefix}/lib/$library" "${package_root}/lib/$library"
+done
 # Do not let the build environment hide a missing transitive dependency.
 unset LD_LIBRARY_PATH
 

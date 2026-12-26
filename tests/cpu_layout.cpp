@@ -186,6 +186,26 @@ void dispatch() {
     require(balanced_split(host.nodes, 64) == parse_list("0-31,48-79") &&
             balanced_split(host.nodes, 49) == parse_list("0-24,48-71"),
             "split a lone wide job evenly over two NUMA nodes");
+    std::fill(load.begin(), load.end(), 0);
+    require(place_job(host, 64, load, parse_list("0-95"), true) == parse_list("0-31,48-79"),
+            "a late peer can register before reserving any CPU");
+    std::fill_n(load.begin(), 96, 1);
+    for (unsigned n = 64; n <= 95; ++n) {
+        const auto peer = place_job(host, n, load, {}, true);
+        require(peer.size() == n && peer.front() >= 96 && host.occupied_nodes(peer) == 2 &&
+                    std::count_if(peer.begin(), peer.end(), [](unsigned id) { return id < 144; })
+                        == (n + 1) / 2,
+                "a late explicit scan must balance equally free siblings");
+    }
+    require(host.occupied_nodes({}) == 0 && host.occupied_nodes({96, 143}) == 1 &&
+                host.occupied_nodes({48, 96}) == 2,
+            "node membership must include non-representative CPUs");
+    load[47] = 0;
+    load[96] = 1;
+    const auto uneven_peer = place_job(host, 64, load, {}, true);
+    require(uneven_peer.front() == 47 && uneven_peer.size() == 64 &&
+                !std::binary_search(uneven_peer.begin(), uneven_peer.end(), 96),
+            "a free core must take priority over balanced SMT");
     for (unsigned n = 64; n <= 94; ++n) {
         std::fill(load.begin(), load.end(), 0);
         for (auto cpu : balanced_split(host.nodes, n)) {
