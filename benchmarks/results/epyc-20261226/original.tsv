@@ -1,0 +1,7 @@
+format	workload	wall_s	user_s	system_s	cpu	peak_rss_kib
+gzvcf	counts	11.01	10.85	0.15	99%	6160
+gzvcf	recode	76.48	74.97	1.40	99%	6152
+vcf	counts	6.63	5.69	0.94	99%	3080
+vcf	recode	70.86	68.73	2.03	99%	4688
+bcf	counts	7.16	6.98	0.17	99%	4616
+bcf	recode	70.68	69.34	1.24	99%	4684

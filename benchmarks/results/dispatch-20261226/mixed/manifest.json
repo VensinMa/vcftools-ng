@@ -1,0 +1,125 @@
+{
+  "utc": "2026-12-26T15:27:38.353089+00:00",
+  "plan": {
+    "auto": [
+      [
+        0,
+        0,
+        0,
+        0
+      ],
+      0
+    ],
+    "manual": [
+      [
+        48,
+        24,
+        12,
+        12
+      ],
+      0
+    ],
+    "mixed": [
+      [
+        0,
+        32,
+        0,
+        16
+      ],
+      0
+    ],
+    "late": [
+      [
+        0,
+        0,
+        0,
+        0
+      ],
+      90
+    ]
+  },
+  "rounds": 5,
+  "options": {
+    "large-bcf": [
+      "--freq",
+      "--counts",
+      "--site-depth",
+      "--site-mean-depth",
+      "--missing-site"
+    ],
+    "plain": [
+      "--freq",
+      "--counts",
+      "--site-depth",
+      "--site-mean-depth",
+      "--missing-site"
+    ],
+    "counts": [
+      "--counts"
+    ],
+    "recode": [
+      "--min-alleles",
+      "2",
+      "--max-alleles",
+      "2",
+      "--minGQ",
+      "20",
+      "--minDP",
+      "5",
+      "--maxDP",
+      "30",
+      "--min-meanDP",
+      "10",
+      "--max-missing",
+      "0.90",
+      "--maf",
+      "0.1",
+      "--counts",
+      "--recode"
+    ]
+  },
+  "inputs": {
+    "bgzf": "8d41b969834107334dcea4db2137e47de73707f40c81cf7e51258a80499480e7",
+    "bgzf-index": "81d938eac0540044ef02e585fa6d89366b267adf25069fb0bee705cf8ee86644",
+    "large-bcf": "21088a00f48233d3d302948d59a103fa53e8902c1c43ad0df60170bfc40e2f50",
+    "large-bcf-index": "88d68dcc842450fd34b13999a90bc1605e439c9461e04f4f72ab718ebd6451e6",
+    "plain": "729345211e2e5455a069a73dc1f8100f91b5dfcba81c0ca2dc3e9cf4303d420e"
+  },
+  "mask": "d43e542a8aa40143e8aaaaf700c0197d7ead8f589216ad844847eb169d904c20",
+  "expected": {
+    "large-bcf": {
+      "frq.count": "c2d9a316a7630f092eeec8ab89043f0a5dcc2b0bd579da95b2776bae566731cd",
+      "frq": "01e61e5aff7e6520e5d4fc3b9bff17077a20b7d9ae758af498d40a53a65afd0a",
+      "lmiss": "fec6976dfa63b7a22a91280b1b7cf9eb40ac3809abd7e0400075f86589eb55e2",
+      "ldepth": "63197783db6683dc5a61d1987f64198c6ac7f9a32298028f9741ebc3c6966529",
+      "ldepth.mean": "bb14c49906c611849f55be6fb871b851e21b4f219e2c356d00b22d27554d252a"
+    },
+    "plain": {
+      "frq": "3cadca9ea67699fe861e77055a46c489f7b42c6188c3f1337f10076d665771e1",
+      "frq.count": "d570b1be69cfded0946c95fa2375230c9859c5be3f2d1b55a7d6e520ce294815",
+      "ldepth": "3187bf857ab5ce551fd5bbe39fd4a19d1c43a03136e029cc65dffa83a3a30c64",
+      "ldepth.mean": "9d3c24c3e0187938b92ee3439f018fafb1f0e5c6422470d3285df069c09617be",
+      "lmiss": "463f913106100fd17028bd83a0366fee19d4af95653d20d7126e61f86553f454"
+    },
+    "counts": {
+      "frq.count": "d570b1be69cfded0946c95fa2375230c9859c5be3f2d1b55a7d6e520ce294815"
+    },
+    "recode": {
+      "frq.count": "711b7b81837c405e515433ed07cd76c47a744775d43f69975fb767da87ce6913",
+      "recode.vcf.gz": "e146f389d22501fdc7c2b3a1022e9b8207bd40ee038527fef9c6e74ec1edaac6"
+    }
+  },
+  "compressed": "b84bfe30729c8c64d9e1bc56c675dee2ce8f18483aeacf153c8508711bd8b725",
+  "binaries": {
+    "integrated": "e4a4d5f2a34932400612c679575e5acaf36c6e78e32ef315c76e54ec2e51d6a5",
+    "candidate": "aef302cb5088d25fb873c50d314a2b938d56ed5bd9006947fbba84cd387fa2ff"
+  },
+  "runner": "1830c9c874f5b386563f0fa52d8e37247ec00106674ea1f18dd8bee4758dc3b8",
+  "tasks": [
+    "large-bcf",
+    "recode",
+    "counts",
+    "plain"
+  ],
+  "timing": "First launch through last wait4, including launch offsets. Checks outside timed interval."
+}

@@ -1,0 +1,2 @@
+format	threads	repeats	control_backend	dev_backend	control_s	dev_s	change_pct	speedup	control_cpu_s	dev_cpu_s	trend
+vcf	128	10	plain-ranges	plain-ranges	0.751531	0.735021	-2.20	1.022	13.575770	11.340920	tie

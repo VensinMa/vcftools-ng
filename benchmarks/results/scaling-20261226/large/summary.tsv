@@ -1,0 +1,6 @@
+format	case	threads	rounds	control_median_s	candidate_median_s	speedup	cmp
+gzvcf	samples	48	5	2.980973	2.793999	1.0669	PASS
+gzvcf	samples	64	5	4.301061	2.242355	1.9181	PASS
+gzvcf	samples	96	5	3.935065	1.826534	2.1544	PASS
+gzvcf	samples	128	5	4.169410	1.864208	2.2366	PASS
+gzvcf	samples	192	5	4.101575	1.862428	2.2023	PASS

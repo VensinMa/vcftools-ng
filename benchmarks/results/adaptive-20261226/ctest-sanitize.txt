@@ -1,0 +1,32 @@
+      Start  1: resource_budget
+ 1/14 Test  #1: resource_budget ..................   Passed    0.29 sec
+      Start  2: plain_shard_queue
+ 2/14 Test  #2: plain_shard_queue ................   Passed    1.95 sec
+      Start  3: ld_popcount
+ 3/14 Test  #3: ld_popcount ......................   Passed    0.97 sec
+      Start  4: ld_input
+ 4/14 Test  #4: ld_input .........................   Passed    2.97 sec
+      Start  5: recode_mask_spans
+ 5/14 Test  #5: recode_mask_spans ................   Passed    1.07 sec
+      Start  6: thread_start_failure
+ 6/14 Test  #6: thread_start_failure .............   Passed    1.31 sec
+      Start  7: help_output
+ 7/14 Test  #7: help_output ......................   Passed    0.33 sec
+      Start  8: run_logging
+ 8/14 Test  #8: run_logging ......................   Passed    0.84 sec
+      Start  9: indexed_contig_end
+ 9/14 Test  #9: indexed_contig_end ...............   Passed    0.81 sec
+      Start 10: bcf_stream_recode
+10/14 Test #10: bcf_stream_recode ................   Passed    1.92 sec
+      Start 11: ld_compressed
+11/14 Test #11: ld_compressed ....................   Passed    2.87 sec
+      Start 12: ld_dynamic_shards
+12/14 Test #12: ld_dynamic_shards ................   Passed    2.30 sec
+      Start 13: indexed_shard_queue
+13/14 Test #13: indexed_shard_queue ..............   Passed    4.57 sec
+      Start 14: reliability_regression
+14/14 Test #14: reliability_regression ...........   Passed   11.02 sec
+
+100% tests passed, 0 tests failed out of 14
+
+Total Test time (real) =  33.22 sec

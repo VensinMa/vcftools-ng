@@ -1,0 +1,6 @@
+case	threads	repeats	control_input_threads	control_compute_threads	control_compression_threads	control_shards	control_s	control_min_s	control_max_s	control_cpu_s	control_setup_s	control_pipeline_s	control_finalize_s	dev_input_threads	dev_compute_threads	dev_compression_threads	dev_shards	dev_s	dev_min_s	dev_max_s	dev_cpu_s	dev_setup_s	dev_pipeline_s	dev_finalize_s	change_pct	cpu_change_pct	trend
+write	48	5	48	fused	40	451	1.227747	1.195945	1.248358	50.302028	-	1.204	0.004	48	fused	40	451	1.224039	1.219093	1.243088	50.121012	-	1.204	0.004	-0.30	-0.36	tie
+write	64	5	64	fused	48	601	1.096409	1.091041	1.155572	50.604853	-	1.072	0.005	64	fused	48	601	1.064951	1.028911	1.075370	50.214618	-	1.044	0.005	-2.87	-0.77	tie
+write	96	5	96	fused	64	902	0.961473	0.910701	1.019517	50.985751	-	0.935	0.006	96	fused	64	902	0.876022	0.849991	0.907760	50.698667	-	0.852	0.006	-8.89	-0.56	faster
+write	128	5	128	fused	64	1202	0.988506	0.954382	2.249362	58.628375	-	0.962	0.006	128	fused	64	1202	0.927628	0.875304	0.936318	54.915623	-	0.902	0.006	-6.16	-6.33	faster
+write	192	5	192	fused	64	1803	0.929983	0.916711	0.987888	56.135041	-	0.898	0.007	192	fused	64	1803	0.954812	0.898291	1.074001	52.512976	-	0.927	0.006	+2.67	-6.45	tie

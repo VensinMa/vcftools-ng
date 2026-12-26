@@ -1,0 +1,3 @@
+case	jobs	variant	rounds	median_s	min_s	max_s	speedup	sites_per_s	jobs_per_s	min_threads	max_threads	comparisons	cmp
+recode	1	control	8	0.590002655	0.578357911	0.612568038	1.0000	389837.857	1.694947	128	128	16	PASS
+recode	1	candidate	8	0.583482657	0.576248364	0.603595856	1.0112	394186.862	1.713856	96	96	16	PASS

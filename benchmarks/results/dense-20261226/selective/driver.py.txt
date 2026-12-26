@@ -1,0 +1,47 @@
+import csv, fcntl, json, runpy, subprocess
+from pathlib import Path
+d=Path(__file__).resolve().parent
+lab=d.parent.parent
+lock=(lab/'.server-benchmark.lock').open('a')
+fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+folder=d/'selective'
+folder.mkdir()
+runner=runpy.run_path('benchmarks/run-dense-matrix.py')
+runner['server']['check_environment']()
+m=runner['matrix']
+sha=m['digest']
+spec=runner['definitions']()['write']
+inp=lab/'data/real230k/subset.vcf'
+assert sha(inp)==spec['inputs']['vcf']
+opts=spec['options'].copy()
+opts[opts.index('--maf')+1]='0.49'
+bins={'control':lab/'bgzf-20261226/recode/candidate','dev':d/'candidate'}
+meta=dict(options=opts,binaries={k:sha(v) for k,v in bins.items()},input=sha(inp),threads=[16,48,128],repeats=5,blas=m['LIMITS'],reference='cmp first control (raw BGZF)',runner=sha(Path(__file__)),timing=sha(Path('benchmarks/run-workstation-matrix.py')))
+(folder/'manifest.json').write_text(json.dumps(meta,indent=2)+'\n')
+ref=None
+with (folder/'runs.tsv').open('x', buffering=1) as f:
+    w=csv.writer(f,delimiter='\t',lineterminator='\n')
+    w.writerow('variant threads repeat wall_s cpu_s peak_rss_kib input_threads compression_threads kept total bytes sha256 status'.split())
+    for repeat in range(1,6):
+        ns=meta['threads']
+        for i,n in enumerate(ns if repeat%2 else ns[::-1]):
+            for label in list(bins) if (i+repeat)%2 else list(bins)[::-1]:
+                prefix=folder/f'{label}-t{n}-r{repeat}'
+                wall,u=m['measure']([bins[label],'--vcf',inp,'--threads',str(n),*opts,'--out',prefix],prefix)
+                out=prefix.with_suffix('.recode.vcf.gz')
+                log=dict(s.split(': ',1) for s in prefix.with_suffix('.log').read_text().splitlines() if ': ' in s)
+                assert log['Exit status']=='success' and log['Effective threads']==str(n)
+                assert log['Total sites']=='230000' and log['Selected samples']=='412' and log['Selected backend']=='fast-filter-recode-plain'
+                if not ref:
+                    ref=out
+                    subprocess.run(['bgzip','-t',out],check=True)
+                    kept=log['Kept sites']
+                    assert 0<int(kept)<118305
+                else:
+                    assert log['Kept sites']==kept
+                    subprocess.run(['cmp',ref,out], check=True)
+                row=[label,n,repeat,round(wall,6),round(u.ru_utime+u.ru_stime,6),u.ru_maxrss,log['Input threads'],log['Output compression threads'],kept,log['Total sites'],out.stat().st_size,sha(out),'PASS']
+                print(*row[:4],kept,flush=True)
+                w.writerow(row)
+                if ref!=out:out.unlink()
+    ref.unlink()

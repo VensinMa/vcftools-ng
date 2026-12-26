@@ -1,0 +1,491 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>vcftools-ng · 筛选与重编码耗时</title>
+<style>
+:root {color-scheme:light dark; --bg:#f4f6f8; --paper:#fff; --ink:#162639; --muted:#516173;
+  --rule:#d9e0e6; --track:#edf1f5; --control:#5c7399; --candidate:#01857c;
+  --fast:#007064; --slow:#ac341f}
+@media(prefers-color-scheme:dark){
+  :root {--bg:#10171f; --paper:#18232f; --ink:#f1f5f9; --muted:#b7c5d5; --rule:#364655;
+    --track:#2c3c4e; --control:#9bb9e9; --candidate:#55d4c3; --fast:#73ddc6; --slow:#ffaca0}}
+* {box-sizing:border-box}
+body {margin:0; color:var(--ink); background:var(--bg); font:15px/1.55 system-ui,"Noto Sans CJK SC",sans-serif;
+  font-variant-numeric:tabular-nums}
+main {max-width:980px; margin:auto; padding:clamp(18px,4vw,44px) clamp(10px,3vw,28px)}
+h1,h2,h3,p {margin:0}
+h1 {font-size:clamp(25px,4vw,34px); letter-spacing:.01em; margin:4px 0}
+h2 {font-size:clamp(17px,3vw,22px)}
+h3 {font-size:17px}
+small,footer,.facts,.annotation,.axis,header p {color:var(--muted); font-weight:400; font-size:14px}
+.brand {font-size:13px; font-weight:700; letter-spacing:.08em; color:var(--fast)}
+header {display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap}
+label {color:var(--muted); font-size:13px; min-width:0}
+select {display:block; font:inherit; font-size:16px; color:var(--ink); background:var(--paper);
+  border:1px solid var(--muted); padding:8px; border-radius:7px; min-height:44px; margin-top:5px; max-width:100%}
+article {margin:22px 0 15px; padding:clamp(12px,3.2vw,32px); background:var(--paper);
+  border-radius:14px; border:1px solid var(--rule)}
+.facts {margin:4px 0 18px}
+.annotation {padding-top:15px; border-top:1px solid var(--rule)}
+.row {display:grid; grid-template-columns:58px minmax(0,1fr) 144px; align-items:center; column-gap:16px}
+.row>:last-child {text-align:right}
+.axis {margin-top:9px; font-size:12px}
+.axis div {display:grid; grid-template-columns:repeat(4,1fr) 0}
+.axis div span {justify-self:start; transform:translateX(-50%)}
+.axis div span:first-child {transform:none}
+.axis div span:last-child {transform:translateX(-100%)}
+section {padding:16px 0; border-bottom:1px solid var(--rule)}
+.head,h3,.delta {display:flex; gap:10px; align-items:baseline; flex-wrap:wrap}
+.head {justify-content:space-between; margin-bottom:6px}
+.fast {color:var(--fast)}
+.slow {color:var(--slow)}
+.delta b {font-size:17px}
+.control {--fill:var(--control)}
+.candidate {--fill:var(--candidate); margin-top:6px}
+.track {position:relative; background:var(--track); height:16px; margin-bottom:6px}
+.bar {background:var(--fill); height:100%}
+.range {position:absolute; top:calc(100% + 4px); height:2px; background:var(--ink)}
+.range::before,.range::after {content:""; position:absolute; top:-2px; width:1px; height:6px; background:inherit}
+.range::after {right:0}
+.time {line-height:1.4}
+.time small {display:block; font-size:12px}
+summary {font-weight:600; padding-top:16px; min-height:44px}
+table {width:100%; border-collapse:collapse; margin-top:10px; font-size:14px}
+td,th {text-align:right; border-bottom:1px solid var(--rule); padding:6px 2px}
+th:first-child {text-align:left}
+footer {font-size:13px}
+@media(max-width:730px){
+  label,select {width:100%}
+  .row {grid-template-columns:49px minmax(0,1fr) 120px; column-gap:10px; font-size:14px}
+  .axis {font-size:12px}
+  .facts,.annotation {font-size:13px}
+  .delta span {font-size:13px}}
+@media(max-width:520px){
+  .row {grid-template-columns:1fr auto; row-gap:3px}
+  .track {grid-row:2; grid-column:1/-1; height:13px; margin-bottom:10px}
+  .time {display:flex; align-items:baseline; gap:7px}
+  .time small {font-size:11px}
+  .axis {display:block}
+  .axis>span {display:none}
+  h3,.delta b {font-size:15px}
+  .head {gap:2px 8px}
+  .delta {width:100%; justify-content:space-between}
+  .facts span {display:block; font-size:0}
+  table {font-size:12px}}
+</style></head><body>
+<main>
+<header>
+  <div><div class="brand">vcftools-ng　/　性能基准</div>
+    <h1>筛选与重编码耗时</h1><p>5 项任务 · 45 对运行 · 270 次逐字节比对全部通过</p></div>
+  <label hidden id="picker">输入格式与任务<select id="job" aria-controls="results"><option>BGZF · 位点筛选</option><option>BGZF · 样本筛选与位点统计</option><option>BGZF · MAC 与 HWE 筛选</option><option>普通 VCF · 样本筛选与位点统计</option><option>普通 VCF · MAC 与 HWE 筛选</option></select></label>
+</header>
+<div id="results" aria-live="polite">
+      <article>
+        <h2>BGZF 压缩 VCF · 位点筛选</h2>
+        <p class="facts">读取 2,300,000 个位点，保留 16 个<span> · </span>
+          9 对运行，18 次文件比对通过</p>
+        <div class="annotation">横条表示耗时中位数（秒），短线表示各轮耗时范围。耗时越短越好。</div>
+        <div class="row axis" aria-hidden="true"><span>秒</span><div><span>0</span><span>12.5</span><span>25</span><span>37.5</span><span>50</span></div><span>中位数 / 范围</span></div>
+
+          <section>
+            <div class="head"><h3>32 线程 <small>每版 3 轮</small></h3>
+              <div class="delta fast"><span>耗时减少 91.6%</span> <b>加速比 11.88×</b></div>
+            </div>
+
+              <div class="row control">
+                <span>对照版</span>
+                <div class="track" aria-hidden="true">
+                  <div class="bar" style="width:81.32313%"></div>
+                  <div class="range" style="left:80.97901%;width:0.35202%"></div>
+                </div>
+                <div class="time"><strong>40.662 秒</strong><small>40.490 – 40.666</small></div>
+              </div>
+              <div class="row candidate">
+                <span>候选版</span>
+                <div class="track" aria-hidden="true">
+                  <div class="bar" style="width:6.84753%"></div>
+                  <div class="range" style="left:6.73018%;width:0.13869%"></div>
+                </div>
+                <div class="time"><strong>3.424 秒</strong><small>3.365 – 3.434</small></div>
+              </div>
+          </section>
+          <section>
+            <div class="head"><h3>64 线程 <small>每版 3 轮</small></h3>
+              <div class="delta fast"><span>耗时减少 86.7%</span> <b>加速比 7.51×</b></div>
+            </div>
+
+              <div class="row control">
+                <span>对照版</span>
+                <div class="track" aria-hidden="true">
+                  <div class="bar" style="width:28.96822%"></div>
+                  <div class="range" style="left:28.88426%;width:0.16707%"></div>
+                </div>
+                <div class="time"><strong>14.484 秒</strong><small>14.442 – 14.526</small></div>
+              </div>
+              <div class="row candidate">
+                <span>候选版</span>
+                <div class="track" aria-hidden="true">
+                  <div class="bar" style="width:3.85610%"></div>
+                  <div class="range" style="left:3.84147%;width:0.07395%"></div>
+                </div>
+                <div class="time"><strong>1.928 秒</strong><small>1.921 – 1.958</small></div>
+              </div>
+          </section>
+          <section>
+            <div class="head"><h3>128 线程 <small>每版 3 轮</small></h3>
+              <div class="delta fast"><span>耗时减少 83.7%</span> <b>加速比 6.15×</b></div>
+            </div>
+
+              <div class="row control">
+                <span>对照版</span>
+                <div class="track" aria-hidden="true">
+                  <div class="bar" style="width:19.59902%"></div>
+                  <div class="range" style="left:19.31499%;width:1.18381%"></div>
+                </div>
+                <div class="time"><strong>9.800 秒</strong><small>9.657 – 10.249</small></div>
+              </div>
+              <div class="row candidate">
+                <span>候选版</span>
+                <div class="track" aria-hidden="true">
+                  <div class="bar" style="width:3.18489%"></div>
+                  <div class="range" style="left:3.17649%;width:0.01840%"></div>
+                </div>
+                <div class="time"><strong>1.592 秒</strong><small>1.588 – 1.597</small></div>
+              </div>
+          </section>
+        <details>
+          <summary>查看每轮耗时（秒）</summary>
+          <table><thead><tr><th>线程</th><th>轮次</th><th>对照版</th><th>候选版</th></tr></thead>
+          <tbody><tr><th scope='row'>32</th><td>1</td><td>40.489507</td><td>3.365092</td></tr><tr><th scope='row'>32</th><td>2</td><td>40.661565</td><td>3.423767</td></tr><tr><th scope='row'>32</th><td>3</td><td>40.665517</td><td>3.434435</td></tr><tr><th scope='row'>64</th><td>1</td><td>14.525663</td><td>1.920735</td></tr><tr><th scope='row'>64</th><td>2</td><td>14.442130</td><td>1.928048</td></tr><tr><th scope='row'>64</th><td>3</td><td>14.484112</td><td>1.957712</td></tr><tr><th scope='row'>128</th><td>1</td><td>10.249399</td><td>1.597442</td></tr><tr><th scope='row'>128</th><td>2</td><td>9.657493</td><td>1.588243</td></tr><tr><th scope='row'>128</th><td>3</td><td>9.799511</td><td>1.592446</td></tr></tbody></table>
+        </details>
+      </article>
+      <article>
+        <h2>BGZF 压缩 VCF · 样本筛选与位点统计</h2>
+        <p class="facts">读取 2,300,000 个位点，保留 63,776 个<span> · </span>
+          9 对运行，108 次文件比对通过</p>
+        <div class="annotation">横条表示耗时中位数（秒），短线表示各轮耗时范围。耗时越短越好。</div>
+        <div class="row axis" aria-hidden="true"><span>秒</span><div><span>0</span><span>12.5</span><span>25</span><span>37.5</span><span>50</span></div><span>中位数 / 范围</span></div>
+
+          <section>
+            <div class="head"><h3>32 线程 <small>每版 3 轮</small></h3>
+              <div class="delta fast"><span>耗时减少 90.0%</span> <b>加速比 9.99×</b></div>
+            </div>
+
+              <div class="row control">
+                <span>对照版</span>
+                <div class="track" aria-hidden="true">
+                  <div class="bar" style="width:81.59219%"></div>
+                  <div class="range" style="left:81.55182%;width:0.10833%"></div>
+                </div>
+                <div class="time"><strong>40.796 秒</strong><small>40.776 – 40.830</small></div>
+              </div>
+              <div class="row candidate">
+                <span>候选版</span>
+                <div class="track" aria-hidden="true">
+                  <div class="bar" style="width:8.16579%"></div>
+                  <div class="range" style="left:8.09535%;width:0.17308%"></div>
+                </div>
+                <div class="time"><strong>4.083 秒</strong><small>4.048 – 4.134</small></div>
+              </div>
+          </section>
+          <section>
+            <div class="head"><h3>64 线程 <small>每版 3 轮</small></h3>
+              <div class="delta fast"><span>耗时减少 82.2%</span> <b>加速比 5.63×</b></div>
+            </div>
+
+              <div class="row control">
+                <span>对照版</span>
+                <div class="track" aria-hidden="true">
+                  <div class="bar" style="width:29.21927%"></div>
+                  <div class="range" style="left:28.90469%;width:0.50078%"></div>
+                </div>
+                <div class="time"><strong>14.610 秒</strong><small>14.452 – 14.703</small></div>
+              </div>
+              <div class="row candidate">
+                <span>候选版</span>
+                <div class="track" aria-hidden="true">
+                  <div class="bar" style="width:5.18910%"></div>
+                  <div class="range" style="left:4.95432%;width:4.30086%"></div>
+                </div>
+                <div class="time"><strong>2.595 秒</strong><small>2.477 – 4.628</small></div>
+              </div>
+          </section>
+          <section>
+            <div class="head"><h3>128 线程 <small>每版 3 轮</small></h3>
+              <div class="delta fast"><span>耗时减少 64.7%</span> <b>加速比 2.83×</b></div>
+            </div>
+
+              <div class="row control">
+                <span>对照版</span>
+                <div class="track" aria-hidden="true">
+                  <div class="bar" style="width:19.54685%"></div>
+                  <div class="range" style="left:18.37749%;width:1.70829%"></div>
+                </div>
+                <div class="time"><strong>9.773 秒</strong><small>9.189 – 10.043</small></div>
+              </div>
+              <div class="row candidate">
+                <span>候选版</span>
+                <div class="track" aria-hidden="true">
+                  <div class="bar" style="width:6.89586%"></div>
+                  <div class="range" style="left:6.64032%;width:3.30809%"></div>
+                </div>
+                <div class="time"><strong>3.448 秒</strong><small>3.320 – 4.974</small></div>
+              </div>
+          </section>
+        <details>
+          <summary>查看每轮耗时（秒）</summary>
+          <table><thead><tr><th>线程</th><th>轮次</th><th>对照版</th><th>候选版</th></tr></thead>
+          <tbody><tr><th scope='row'>32</th><td>1</td><td>40.796095</td><td>4.047674</td></tr><tr><th scope='row'>32</th><td>2</td><td>40.830078</td><td>4.082896</td></tr><tr><th scope='row'>32</th><td>3</td><td>40.775911</td><td>4.134214</td></tr><tr><th scope='row'>64</th><td>1</td><td>14.609636</td><td>2.594551</td></tr><tr><th scope='row'>64</th><td>2</td><td>14.702734</td><td>4.627589</td></tr><tr><th scope='row'>64</th><td>3</td><td>14.452343</td><td>2.477161</td></tr><tr><th scope='row'>128</th><td>1</td><td>9.773425</td><td>3.447932</td></tr><tr><th scope='row'>128</th><td>2</td><td>10.042893</td><td>3.320158</td></tr><tr><th scope='row'>128</th><td>3</td><td>9.188746</td><td>4.974205</td></tr></tbody></table>
+        </details>
+      </article>
+      <article>
+        <h2>BGZF 压缩 VCF · MAC 与 HWE 筛选</h2>
+        <p class="facts">读取 2,300,000 个位点，保留 57,595 个<span> · </span>
+          9 对运行，18 次文件比对通过</p>
+        <div class="annotation">横条表示耗时中位数（秒），短线表示各轮耗时范围。耗时越短越好。</div>
+        <div class="row axis" aria-hidden="true"><span>秒</span><div><span>0</span><span>12.5</span><span>25</span><span>37.5</span><span>50</span></div><span>中位数 / 范围</span></div>
+
+          <section>
+            <div class="head"><h3>32 线程 <small>每版 3 轮</small></h3>
+              <div class="delta fast"><span>耗时减少 90.0%</span> <b>加速比 10.04×</b></div>
+            </div>
+
+              <div class="row control">
+                <span>对照版</span>
+                <div class="track" aria-hidden="true">
+                  <div class="bar" style="width:81.70425%"></div>
+                  <div class="range" style="left:80.85754%;width:1.11436%"></div>
+                </div>
+                <div class="time"><strong>40.852 秒</strong><small>40.429 – 40.986</small></div>
+              </div>
+              <div class="row candidate">
+                <span>候选版</span>
+                <div class="track" aria-hidden="true">
+                  <div class="bar" style="width:8.14086%"></div>
+                  <div class="range" style="left:8.10971%;width:0.04104%"></div>
+                </div>
+                <div class="time"><strong>4.070 秒</strong><small>4.055 – 4.075</small></div>
+              </div>
+          </section>
+          <section>
+            <div class="head"><h3>64 线程 <small>每版 3 轮</small></h3>
+              <div class="delta fast"><span>耗时减少 75.2%</span> <b>加速比 4.04×</b></div>
+            </div>
+
+              <div class="row control">
+                <span>对照版</span>
+                <div class="track" aria-hidden="true">
+                  <div class="bar" style="width:29.35545%"></div>
+                  <div class="range" style="left:29.23876%;width:0.34559%"></div>
+                </div>
+                <div class="time"><strong>14.678 秒</strong><small>14.619 – 14.792</small></div>
+              </div>
+              <div class="row candidate">
+                <span>候选版</span>
+                <div class="track" aria-hidden="true">
+                  <div class="bar" style="width:7.27287%"></div>
+                  <div class="range" style="left:6.72777%;width:1.84675%"></div>
+                </div>
+                <div class="time"><strong>3.636 秒</strong><small>3.364 – 4.287</small></div>
+              </div>
+          </section>
+          <section>
+            <div class="head"><h3>128 线程 <small>每版 3 轮</small></h3>
+              <div class="delta fast"><span>耗时减少 65.5%</span> <b>加速比 2.90×</b></div>
+            </div>
+
+              <div class="row control">
+                <span>对照版</span>
+                <div class="track" aria-hidden="true">
+                  <div class="bar" style="width:18.84721%"></div>
+                  <div class="range" style="left:18.76974%;width:0.55523%"></div>
+                </div>
+                <div class="time"><strong>9.424 秒</strong><small>9.385 – 9.662</small></div>
+              </div>
+              <div class="row candidate">
+                <span>候选版</span>
+                <div class="track" aria-hidden="true">
+                  <div class="bar" style="width:6.50792%"></div>
+                  <div class="range" style="left:5.97992%;width:1.82512%"></div>
+                </div>
+                <div class="time"><strong>3.254 秒</strong><small>2.990 – 3.903</small></div>
+              </div>
+          </section>
+        <details>
+          <summary>查看每轮耗时（秒）</summary>
+          <table><thead><tr><th>线程</th><th>轮次</th><th>对照版</th><th>候选版</th></tr></thead>
+          <tbody><tr><th scope='row'>32</th><td>1</td><td>40.428769</td><td>4.075375</td></tr><tr><th scope='row'>32</th><td>2</td><td>40.852124</td><td>4.070432</td></tr><tr><th scope='row'>32</th><td>3</td><td>40.985947</td><td>4.054855</td></tr><tr><th scope='row'>64</th><td>1</td><td>14.677727</td><td>4.287261</td></tr><tr><th scope='row'>64</th><td>2</td><td>14.619381</td><td>3.636433</td></tr><tr><th scope='row'>64</th><td>3</td><td>14.792178</td><td>3.363886</td></tr><tr><th scope='row'>128</th><td>1</td><td>9.423605</td><td>3.902518</td></tr><tr><th scope='row'>128</th><td>2</td><td>9.384872</td><td>2.989960</td></tr><tr><th scope='row'>128</th><td>3</td><td>9.662489</td><td>3.253961</td></tr></tbody></table>
+        </details>
+      </article>
+      <article>
+        <h2>普通 VCF · 样本筛选与位点统计</h2>
+        <p class="facts">读取 2,300,000 个位点，保留 63,776 个<span> · </span>
+          9 对运行，108 次文件比对通过</p>
+        <div class="annotation">横条表示耗时中位数（秒），短线表示各轮耗时范围。耗时越短越好。</div>
+        <div class="row axis" aria-hidden="true"><span>秒</span><div><span>0</span><span>0.35</span><span>0.7</span><span>1.05</span><span>1.4</span></div><span>中位数 / 范围</span></div>
+
+          <section>
+            <div class="head"><h3>32 线程 <small>每版 3 轮</small></h3>
+              <div class="delta fast"><span>耗时减少 56.6%</span> <b>加速比 2.30×</b></div>
+            </div>
+
+              <div class="row control">
+                <span>对照版</span>
+                <div class="track" aria-hidden="true">
+                  <div class="bar" style="width:96.05914%"></div>
+                  <div class="range" style="left:95.33414%;width:0.91243%"></div>
+                </div>
+                <div class="time"><strong>1.345 秒</strong><small>1.335 – 1.347</small></div>
+              </div>
+              <div class="row candidate">
+                <span>候选版</span>
+                <div class="track" aria-hidden="true">
+                  <div class="bar" style="width:41.69579%"></div>
+                  <div class="range" style="left:39.50221%;width:2.47500%"></div>
+                </div>
+                <div class="time"><strong>0.584 秒</strong><small>0.553 – 0.588</small></div>
+              </div>
+          </section>
+          <section>
+            <div class="head"><h3>64 线程 <small>每版 3 轮</small></h3>
+              <div class="delta fast"><span>耗时减少 29.6%</span> <b>加速比 1.42×</b></div>
+            </div>
+
+              <div class="row control">
+                <span>对照版</span>
+                <div class="track" aria-hidden="true">
+                  <div class="bar" style="width:59.29471%"></div>
+                  <div class="range" style="left:57.61871%;width:4.60171%"></div>
+                </div>
+                <div class="time"><strong>0.830 秒</strong><small>0.807 – 0.871</small></div>
+              </div>
+              <div class="row candidate">
+                <span>候选版</span>
+                <div class="track" aria-hidden="true">
+                  <div class="bar" style="width:41.72193%"></div>
+                  <div class="range" style="left:41.52286%;width:3.45007%"></div>
+                </div>
+                <div class="time"><strong>0.584 秒</strong><small>0.581 – 0.630</small></div>
+              </div>
+          </section>
+          <section>
+            <div class="head"><h3>128 线程 <small>每版 3 轮</small></h3>
+              <div class="delta fast"><span>耗时减少 24.7%</span> <b>加速比 1.33×</b></div>
+            </div>
+
+              <div class="row control">
+                <span>对照版</span>
+                <div class="track" aria-hidden="true">
+                  <div class="bar" style="width:64.65786%"></div>
+                  <div class="range" style="left:63.99786%;width:12.28007%"></div>
+                </div>
+                <div class="time"><strong>0.905 秒</strong><small>0.896 – 1.068</small></div>
+              </div>
+              <div class="row candidate">
+                <span>候选版</span>
+                <div class="track" aria-hidden="true">
+                  <div class="bar" style="width:48.70300%"></div>
+                  <div class="range" style="left:48.66421%;width:0.53050%"></div>
+                </div>
+                <div class="time"><strong>0.682 秒</strong><small>0.681 – 0.689</small></div>
+              </div>
+          </section>
+        <details>
+          <summary>查看每轮耗时（秒）</summary>
+          <table><thead><tr><th>线程</th><th>轮次</th><th>对照版</th><th>候选版</th></tr></thead>
+          <tbody><tr><th scope='row'>32</th><td>1</td><td>1.334678</td><td>0.583741</td></tr><tr><th scope='row'>32</th><td>2</td><td>1.347452</td><td>0.587681</td></tr><tr><th scope='row'>32</th><td>3</td><td>1.344828</td><td>0.553031</td></tr><tr><th scope='row'>64</th><td>1</td><td>0.806662</td><td>0.584107</td></tr><tr><th scope='row'>64</th><td>2</td><td>0.830126</td><td>0.629621</td></tr><tr><th scope='row'>64</th><td>3</td><td>0.871086</td><td>0.581320</td></tr><tr><th scope='row'>128</th><td>1</td><td>0.905210</td><td>0.681842</td></tr><tr><th scope='row'>128</th><td>2</td><td>0.895970</td><td>0.681299</td></tr><tr><th scope='row'>128</th><td>3</td><td>1.067891</td><td>0.688726</td></tr></tbody></table>
+        </details>
+      </article>
+      <article>
+        <h2>普通 VCF · MAC 与 HWE 筛选</h2>
+        <p class="facts">读取 2,300,000 个位点，保留 57,595 个<span> · </span>
+          9 对运行，18 次文件比对通过</p>
+        <div class="annotation">横条表示耗时中位数（秒），短线表示各轮耗时范围。耗时越短越好。</div>
+        <div class="row axis" aria-hidden="true"><span>秒</span><div><span>0</span><span>0.35</span><span>0.7</span><span>1.05</span><span>1.4</span></div><span>中位数 / 范围</span></div>
+
+          <section>
+            <div class="head"><h3>32 线程 <small>每版 3 轮</small></h3>
+              <div class="delta fast"><span>耗时减少 57.9%</span> <b>加速比 2.38×</b></div>
+            </div>
+
+              <div class="row control">
+                <span>对照版</span>
+                <div class="track" aria-hidden="true">
+                  <div class="bar" style="width:94.63714%"></div>
+                  <div class="range" style="left:93.19786%;width:2.49879%"></div>
+                </div>
+                <div class="time"><strong>1.325 秒</strong><small>1.305 – 1.340</small></div>
+              </div>
+              <div class="row candidate">
+                <span>候选版</span>
+                <div class="track" aria-hidden="true">
+                  <div class="bar" style="width:39.84779%"></div>
+                  <div class="range" style="left:39.69850%;width:0.58664%"></div>
+                </div>
+                <div class="time"><strong>0.558 秒</strong><small>0.556 – 0.564</small></div>
+              </div>
+          </section>
+          <section>
+            <div class="head"><h3>64 线程 <small>每版 3 轮</small></h3>
+              <div class="delta fast"><span>耗时减少 22.8%</span> <b>加速比 1.30×</b></div>
+            </div>
+
+              <div class="row control">
+                <span>对照版</span>
+                <div class="track" aria-hidden="true">
+                  <div class="bar" style="width:59.19457%"></div>
+                  <div class="range" style="left:57.69100%;width:2.42850%"></div>
+                </div>
+                <div class="time"><strong>0.829 秒</strong><small>0.808 – 0.842</small></div>
+              </div>
+              <div class="row candidate">
+                <span>候选版</span>
+                <div class="track" aria-hidden="true">
+                  <div class="bar" style="width:45.70557%"></div>
+                  <div class="range" style="left:42.31800%;width:3.90214%"></div>
+                </div>
+                <div class="time"><strong>0.640 秒</strong><small>0.592 – 0.647</small></div>
+              </div>
+          </section>
+          <section>
+            <div class="head"><h3>128 线程 <small>每版 3 轮</small></h3>
+              <div class="delta fast"><span>耗时减少 20.3%</span> <b>加速比 1.25×</b></div>
+            </div>
+
+              <div class="row control">
+                <span>对照版</span>
+                <div class="track" aria-hidden="true">
+                  <div class="bar" style="width:59.09421%"></div>
+                  <div class="range" style="left:56.32757%;width:2.82814%"></div>
+                </div>
+                <div class="time"><strong>0.827 秒</strong><small>0.789 – 0.828</small></div>
+              </div>
+              <div class="row candidate">
+                <span>候选版</span>
+                <div class="track" aria-hidden="true">
+                  <div class="bar" style="width:47.09836%"></div>
+                  <div class="range" style="left:47.04907%;width:0.16636%"></div>
+                </div>
+                <div class="time"><strong>0.659 秒</strong><small>0.659 – 0.661</small></div>
+              </div>
+          </section>
+        <details>
+          <summary>查看每轮耗时（秒）</summary>
+          <table><thead><tr><th>线程</th><th>轮次</th><th>对照版</th><th>候选版</th></tr></thead>
+          <tbody><tr><th scope='row'>32</th><td>1</td><td>1.339753</td><td>0.563992</td></tr><tr><th scope='row'>32</th><td>2</td><td>1.324920</td><td>0.555779</td></tr><tr><th scope='row'>32</th><td>3</td><td>1.304770</td><td>0.557869</td></tr><tr><th scope='row'>64</th><td>1</td><td>0.841673</td><td>0.647082</td></tr><tr><th scope='row'>64</th><td>2</td><td>0.828724</td><td>0.639878</td></tr><tr><th scope='row'>64</th><td>3</td><td>0.807674</td><td>0.592452</td></tr><tr><th scope='row'>128</th><td>1</td><td>0.788586</td><td>0.658687</td></tr><tr><th scope='row'>128</th><td>2</td><td>0.827319</td><td>0.659377</td></tr><tr><th scope='row'>128</th><td>3</td><td>0.828180</td><td>0.661016</td></tr></tbody></table>
+        </details>
+      </article></div>
+<footer>加速比为对照版耗时中位数除以候选版耗时中位数，大于 1 表示候选版更快。
+每对运行使用相同的任务和线程数，对照版和候选版各执行一次。两个版本的所有输出文件都与对应的参考文件逐字节比对。</footer>
+</main>
+<script>
+const picker = document.getElementById("job");
+const panels = document.querySelectorAll("#results article");
+function displayJob() {
+  panels.forEach((panel, i) => {panel.hidden = i !== picker.selectedIndex;});
+}
+picker.addEventListener("change", displayJob);
+displayJob();
+document.getElementById("picker").hidden = panels.length < 2;
+</script></body></html>

@@ -1,5 +1,7 @@
 # Representative workload benchmark matrix
 
+> Current development timings use the [EPYC server](server-baseline.zh-CN.md). Earlier workstation timings below are historical.
+
 [简体中文](benchmark-workload-matrix.zh-CN.md)
 
 Performance claims are workload-specific. A speedup measured for one output,

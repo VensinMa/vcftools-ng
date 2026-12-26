@@ -1,0 +1,277 @@
+{
+  "utc": "2026-12-26T15:16:45.735510+00:00",
+  "plan": {
+    "bcf-auto-2": {
+      "inputs": [
+        "bcf",
+        "bcf"
+      ],
+      "requests": [
+        0,
+        0
+      ],
+      "spacing_ms": 0
+    },
+    "bcf-late-2": {
+      "inputs": [
+        "bcf",
+        "bcf"
+      ],
+      "requests": [
+        0,
+        0
+      ],
+      "spacing_ms": 36
+    },
+    "bgzf-auto-2": {
+      "inputs": [
+        "bgzf",
+        "bgzf"
+      ],
+      "requests": [
+        0,
+        0
+      ],
+      "spacing_ms": 0
+    },
+    "bgzf-late-2": {
+      "inputs": [
+        "bgzf",
+        "bgzf"
+      ],
+      "requests": [
+        0,
+        0
+      ],
+      "spacing_ms": 36
+    },
+    "bcf-late-4": {
+      "inputs": [
+        "bcf",
+        "bcf",
+        "bcf",
+        "bcf"
+      ],
+      "requests": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "spacing_ms": 36
+    },
+    "bgzf-late-8": {
+      "inputs": [
+        "bgzf",
+        "bgzf",
+        "bgzf",
+        "bgzf",
+        "bgzf",
+        "bgzf",
+        "bgzf",
+        "bgzf"
+      ],
+      "requests": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "spacing_ms": 36
+    },
+    "bcf-fixed-48": {
+      "inputs": [
+        "bcf",
+        "bcf"
+      ],
+      "requests": [
+        48,
+        0
+      ],
+      "spacing_ms": 0
+    },
+    "bcf-fixed-64": {
+      "inputs": [
+        "bcf",
+        "bcf"
+      ],
+      "requests": [
+        64,
+        0
+      ],
+      "spacing_ms": 0
+    },
+    "bcf-fixed-80": {
+      "inputs": [
+        "bcf",
+        "bcf"
+      ],
+      "requests": [
+        80,
+        0
+      ],
+      "spacing_ms": 0
+    },
+    "bcf-fixed-88": {
+      "inputs": [
+        "bcf",
+        "bcf"
+      ],
+      "requests": [
+        88,
+        0
+      ],
+      "spacing_ms": 0
+    },
+    "bcf-fixed-95": {
+      "inputs": [
+        "bcf",
+        "bcf"
+      ],
+      "requests": [
+        95,
+        0
+      ],
+      "spacing_ms": 0
+    },
+    "bcf-fixed-96": {
+      "inputs": [
+        "bcf",
+        "bcf"
+      ],
+      "requests": [
+        96,
+        0
+      ],
+      "spacing_ms": 0
+    },
+    "bcf-fixed-128": {
+      "inputs": [
+        "bcf",
+        "bcf"
+      ],
+      "requests": [
+        128,
+        0
+      ],
+      "spacing_ms": 0
+    },
+    "bgzf-fixed-96": {
+      "inputs": [
+        "bgzf",
+        "bgzf"
+      ],
+      "requests": [
+        96,
+        0
+      ],
+      "spacing_ms": 0
+    },
+    "bgzf-fixed-128": {
+      "inputs": [
+        "bgzf",
+        "bgzf"
+      ],
+      "requests": [
+        128,
+        0
+      ],
+      "spacing_ms": 0
+    },
+    "bcf-auto": {
+      "inputs": [
+        "bcf"
+      ],
+      "requests": [
+        0
+      ],
+      "spacing_ms": 0
+    },
+    "bcf-48": {
+      "inputs": [
+        "bcf"
+      ],
+      "requests": [
+        48
+      ],
+      "spacing_ms": 0
+    },
+    "bcf-64": {
+      "inputs": [
+        "bcf"
+      ],
+      "requests": [
+        64
+      ],
+      "spacing_ms": 0
+    },
+    "bcf-96": {
+      "inputs": [
+        "bcf"
+      ],
+      "requests": [
+        96
+      ],
+      "spacing_ms": 0
+    },
+    "bcf-128": {
+      "inputs": [
+        "bcf"
+      ],
+      "requests": [
+        128
+      ],
+      "spacing_ms": 0
+    },
+    "bcf-192": {
+      "inputs": [
+        "bcf"
+      ],
+      "requests": [
+        192
+      ],
+      "spacing_ms": 0
+    }
+  },
+  "rounds": 15,
+  "runner": "9a302b822b72fbcf8cab228f7cba6c8a1568143d8374fff8dd07e55e6ddcfcab",
+  "driver": "ff70b79b57973f0fdf42253a180da3693b8e861139e6670334b593232a72b646",
+  "binaries": {
+    "integrated": "e4a4d5f2a34932400612c679575e5acaf36c6e78e32ef315c76e54ec2e51d6a5",
+    "candidate": "aef302cb5088d25fb873c50d314a2b938d56ed5bd9006947fbba84cd387fa2ff"
+  },
+  "inputs": {
+    "bcf": "5da4ca77065951a8bc5bdb2f5ffea96baa2addd1064b0b7be42bd32c721d6156",
+    "bcf-index": "3201d49da118861bdef97ee731a21dea248c793cd80e707fdd392f04b3c20ff9",
+    "bgzf": "8d41b969834107334dcea4db2137e47de73707f40c81cf7e51258a80499480e7",
+    "bgzf-index": "81d938eac0540044ef02e585fa6d89366b267adf25069fb0bee705cf8ee86644"
+  },
+  "expected": {
+    "bcf": {
+      "frq": "3cadca9ea67699fe861e77055a46c489f7b42c6188c3f1337f10076d665771e1",
+      "frq.count": "d570b1be69cfded0946c95fa2375230c9859c5be3f2d1b55a7d6e520ce294815",
+      "ldepth": "3187bf857ab5ce551fd5bbe39fd4a19d1c43a03136e029cc65dffa83a3a30c64",
+      "ldepth.mean": "9d3c24c3e0187938b92ee3439f018fafb1f0e5c6422470d3285df069c09617be",
+      "lmiss": "463f913106100fd17028bd83a0366fee19d4af95653d20d7126e61f86553f454"
+    },
+    "bgzf": {
+      "frq": "3cadca9ea67699fe861e77055a46c489f7b42c6188c3f1337f10076d665771e1",
+      "frq.count": "d570b1be69cfded0946c95fa2375230c9859c5be3f2d1b55a7d6e520ce294815",
+      "ldepth": "3187bf857ab5ce551fd5bbe39fd4a19d1c43a03136e029cc65dffa83a3a30c64",
+      "ldepth.mean": "9d3c24c3e0187938b92ee3439f018fafb1f0e5c6422470d3285df069c09617be",
+      "lmiss": "463f913106100fd17028bd83a0366fee19d4af95653d20d7126e61f86553f454"
+    }
+  },
+  "options": [
+    "--freq",
+    "--counts",
+    "--site-depth",
+    "--site-mean-depth",
+    "--missing-site"
+  ],
+  "timing": "Same launch, wait4 and SHA-256 checks as run-dispatch.py. Independent rotating order."
+}

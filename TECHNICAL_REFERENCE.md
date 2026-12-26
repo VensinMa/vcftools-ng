@@ -4,8 +4,19 @@
 
 Experimental high-performance, output-compatible successor to VCFtools 0.1.17.
 
-**Latest release:** [v0.14.2 — Portable I/O
-Recovery](https://github.com/VensinMa/vcftools-ng/releases/tag/v0.14.2)
+**Latest release:** [v0.14.3 — Strict CPU Budget Recovery](https://github.com/VensinMa/vcftools-ng/releases/tag/v0.14.3)
+
+**Development build `1.0.0-dev` is unreleased.** See the
+[roadmap](docs/roadmap-v1.0.0.zh-CN.md) and
+[default vs. explicit thread benchmarks](benchmarks/results/v1-20261226/README.zh-CN.md)
+(both in Chinese).
+
+> **[Development performance baseline](docs/server-baseline.zh-CN.md)** (in Chinese)
+>
+> Development comparisons use the same inputs and options on a dual-socket
+> AMD EPYC 7A23 server. We record each build’s automatic budget and compare
+> matching explicit requests. Historical timings and speedups below come
+> from the Intel Core i9-14900KF workstation.
 
 v0.14.2 retains v0.14.1's immutable capability planner and exact scientific
 contract while fixing release-build I/O regressions. The portable archive now
@@ -41,10 +52,9 @@ staging names, checked through flush and close, and published only after every
 requested output completes. A failed run removes staged files and preserves
 pre-existing destination files. Log-mirror failures disable only the file
 mirror, while stderr and scientific output continue. Floating-point options
-reject NaN and infinity. Automatic thread selection intersects scheduler,
-CPU-affinity, cgroup, and hardware limits and is capped at 128 unless
-`--threads` is supplied explicitly; stage planning additionally respects the
-file-descriptor ceiling.
+reject NaN and infinity. Both automatic and explicit CPU budgets respect
+scheduler, affinity, cgroup and hardware limits. Stage planning also respects
+the file-descriptor ceiling.
 
 v0.12.4 generates `PREFIX.log` by default and records the complete command,
 inputs, outputs, filters, thread allocation, resources, CSI/TBI validation,
@@ -124,20 +134,19 @@ for the fixed development, release-candidate, and full-data evidence policy.
 
 The portable Linux x86_64 archive is ready to run after extraction. `bin`
 contains only `vcftools-ng`; private bcftools support for automatic CSI
-construction is kept under `libexec`. The v0.14.2 archive bundles bcftools
-1.24, HTSlib 1.24, libdeflate 1.25, and the required non-glibc runtime
-libraries.
+construction is kept under `libexec`. The v0.14.3 archive bundles bcftools
+1.24, HTSlib 1.24 and the required non-glibc runtime libraries.
 
 ```bash
-curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v0.14.2/vcftools-ng-v0.14.2-linux-x86_64.tar.gz
-curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v0.14.2/vcftools-ng-v0.14.2-linux-x86_64.tar.gz.sha256
-sha256sum -c vcftools-ng-v0.14.2-linux-x86_64.tar.gz.sha256
-tar -xzf vcftools-ng-v0.14.2-linux-x86_64.tar.gz
-./vcftools-ng-v0.14.2-linux-x86_64/bin/vcftools-ng --version
+curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v0.14.3/vcftools-ng-v0.14.3-linux-x86_64.tar.gz
+curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v0.14.3/vcftools-ng-v0.14.3-linux-x86_64.tar.gz.sha256
+sha256sum -c vcftools-ng-v0.14.3-linux-x86_64.tar.gz.sha256
+tar -xzf vcftools-ng-v0.14.3-linux-x86_64.tar.gz
+./vcftools-ng-v0.14.3-linux-x86_64/bin/vcftools-ng --version
 ```
 
 Archive SHA-256:
-`95dd2c3cc431759d77bb2f7c15b9a74a7c081632895f9e80ad7f71eeb052ae41`.
+`06856558741135d92c2242ec1d08f9714317a99af9ea47c31bdbbc1d32b57560`.
 
 The archive requires Linux x86_64 with glibc 2.17 or newer. It is built on a
 CentOS 7-compatible manylinux2014 baseline and is tested in clean CentOS 7
@@ -153,7 +162,7 @@ the technical archive and do not compete with the current usage guidance.
 
 | Release | Problem addressed | Key parameters or behavior | Recommended use |
 |---|---|---|---|
-| [v0.9.0](docs/versions/v0.9.0.md) | Established the first shared high-performance scan | Core site filters and statistics | Historical milestone; use v0.14.2 for new work |
+| [v0.9.0](docs/versions/v0.9.0.md) | Established the first shared high-performance scan | Core site filters and statistics | Historical milestone |
 | [v0.11.2](docs/releases/v0.11.2.md) | Expanded compatibility and parallel input coverage | Individual/population statistics, LD/PCA, conversion, diff, automatic CSI | Historical compatibility milestone |
 | [v0.11.3](docs/releases/v0.11.3.md) | Removed low-core `--counts` regressions | Direct text-to-count fusion and adaptive input | Behavior is inherited by v0.13.0 |
 | [v0.12.1](docs/releases/v0.12.1.md) | Removed repeated site parsing and scaled exact recode | Fused site outputs, `--recode-vcf-gz` | Request multiple compatible site outputs in one run |
@@ -163,15 +172,110 @@ the technical archive and do not compete with the current usage guidance.
 | [v0.13.0](docs/releases/v0.13.0.md) | Prevented large plain-VCF I/O pressure and partial publication | Transactional output; `--recode` defaults to BGZF; `--recode-vcf`; strict thread budget | Inherited by later releases |
 | [v0.13.1](docs/releases/v0.13.1.md) | Removed generic-pipeline overhead from common selection and population workloads | Direct positions/sample projection; pi/Tajima/FST reductions; adaptive zero-copy Plain VCF | Historical performance milestone |
 | [v0.14.1](docs/releases/v0.14.1.md) | Unified exact capability decisions and reduced unnecessary decode/post-scan work | Immutable QueryPlan; on-demand FORMAT fields; contiguous LD; sample-major PCA; hardened boundaries | Inherited by v0.14.2 |
-| [v0.14.2](docs/releases/v0.14.2.md) | Recovered portable BGZF/BCF performance and oversized Plain VCF efficiency | libdeflate 1.25; BCF-aware budget; mmap ≤8 GiB, aligned pread above it | Recommended release for all new runs |
+| [v0.14.2](docs/releases/v0.14.2.md) | Recovered portable BGZF/BCF performance and oversized Plain VCF efficiency | libdeflate 1.25; BCF-aware budget; mmap ≤8 GiB, aligned pread above it | Historical performance record |
+| [v0.14.3](docs/releases/v0.14.3.md) | Fixed CPU oversubscription across input and compression pools | Shared Linux process-tree CPU limit | Recommended release |
+
+### CPU budgets
+
+`--threads N` or `-t N` sets a ceiling of N CPUs, subject to scheduler,
+affinity, cgroup and hardware limits. Linux checks the process's cgroup and
+its visible ancestors at conventional v2 and v1 CPU mounts. A fractional
+allowance is rounded up to the next CPU. Explicit requests can exceed 128.
+The main process, compression workers and automatic bcftools children share
+the ceiling. Workers waiting on I/O may overlap.
+
+Without `--threads`, v0.14.3 caps automatic selection at 128. The unreleased
+`1.0.0-dev` build normally keeps that cap and prefers physical cores on Linux.
+At startup it coordinates independent commands with the same effective UID,
+inherited CPU mask and available budget before `-t`. This includes commands
+from different shells. No launcher or memory binding is involved.
+
+- Explicit jobs register their effective request. Other jobs can influence
+  placement without reducing this request. Prefer free physical cores and a
+  single NUMA node, then unused siblings, then the least busy logical CPUs.
+  CPUs can overlap under contention. Default commands share the available
+  capacity and always receive at least one CPU.
+- A lone job too large for one node uses the fewest nodes that can accommodate
+  it and splits its physical cores evenly, subject to the visible capacity of
+  each node. For instance, a lone 64-thread job on two 48-core nodes normally
+  uses 32 cores on each. When other commands are present, keep allocations
+  together to leave room for the next job.
+- Default jobs divide the physical cores left after fixed reservations. When
+  this leaves a default job at or below two thirds of an equal share across
+  all jobs, idle SMT siblings can supplement its budget up to that share.
+  If all CPUs are reserved, commands can still share CPU time.
+- For fast indexed BGZF statistics and indexed BCF block statistics, a job
+  spanning multiple NUMA nodes can distribute 32 or more readers across
+  shared L3 caches. The main thread keeps the initial allocation. Each
+  reader can run on any of the assigned CPUs sharing its cache. Cache
+  groups are weighted by their available CPU counts. Missing topology,
+  a single node or a request wider than the physical core count leaves
+  the process-wide mask in place.
+- With one default and one explicit request below the physical limit, both
+  can use cache groups. When an eligible default indexed scan has at least
+  32 CPUs and the remaining physical cores already span nodes, it fills out
+  the allocation with equally available SMT siblings on the least represented
+  of those nodes first. For example, a lone 88-thread job on two 48-core
+  sockets can get 44 cores on each. A default job joining later can use four
+  free cores plus 20 idle SMT siblings per socket.
+- Otherwise a default job joining existing peers uses the common process
+  mask. Explicit requests spanning nodes can still use cache groups until
+  the sum of explicit budgets fills the physical allocation. Only default jobs park
+  readers between shards. Long scans can replace the initial cache groups
+  with a shared, narrower reservation as other jobs arrive. Readers can
+  return to their original groups when the full reservation is restored.
+  Late arrivals can keep room to grow within the initial CPU allocation.
+  Output order and the memory policy stay unchanged.
+- To detect commands starting together, default jobs check membership about
+  3 ms into allocation, including the topology lookup. With peers present,
+  a job checks again at 5 ms intervals until the count stabilizes or it has
+  checked three more times. Explicit jobs skip this delay. Both modes use a
+  12 ms retry deadline for the startup placement lock. Long indexed scans
+  check reader limits at output boundaries at least 4 ms apart. These are
+  retry intervals. Scheduling can add latency, particularly for short scans.
+- Coordination is advisory. Linux open-file-description locks on a zero-byte
+  per-user file in the private runtime directory or shared memory disappear
+  when a process exits, including on SIGKILL. The file contains no sample
+  names, paths or PIDs. Each group has 256 registration slots. If all slots
+  are taken or coordination is unavailable, the job uses local planning.
+  Existing `compact` or `balanced` overrides bypass the group. The program
+  never rewrites another process's CPU affinity.
+- `CPU group jobs` and `CPU group explicit` describe the startup snapshot.
+  `Auto peers` counts default jobs including this one. `CPU allocation` is the
+  initial mask. `Reader cache groups` reports the number of L3 groups when
+  used. `Adaptive readers min` reports the lowest reader admission limit.
+  `Reader CPU changes` counts revisions of advisory reservations.
+  `Reader affinity skips` counts failed or skipped
+  attempts to apply a change, including external restrictions.
+
+The development build can automatically use all visible logical CPUs, up to
+192, only when all of the following conditions hold.
+
+- Linux startup coordination succeeds and this process is alone in its group.
+- The allocation covers the entire visible mask of 64–192 logical CPUs.
+  Each visible core exposes both hardware threads (SMT2). A single socket
+  also qualifies.
+- The input is an already indexed BGZF VCF on non-rotational storage.
+  Its compressed size is at least 64 MiB per visible logical CPU.
+- The automatic input backend can use its fused parser. The only analysis
+  is `--counts` across all samples with no region restrictions or frequency,
+  genotype or depth filters.
+
+The log records `Automatic SMT: large indexed counts` when this exception
+applies. Check `Effective threads` when comparing runs. The fastest setting
+depends on the host and workload.
 
 ### Recommended parameters
 
-- Leave `--input-backend auto` unchanged. It selects indexed BGZF regions,
-  aligned Plain VCF ranges, or streaming BCF according to the workload.
-- Omit `--threads` for resource-aware automatic selection, or set it to the
-  CPU allocation granted by the scheduler. Automatic selection is capped at
-  128; an explicit value still respects the effective allocation.
+- Leave `--input-backend auto` unchanged. Eligible whole-chromosome `--chr`
+  site statistics can use the fast BGZF parser. With an existing BCF index
+  and at least four threads, independent site statistics can decode, compute
+  and format ordered blocks in parallel. Streaming, coordinate filters and
+  analyses with cross-site state retain their general paths when needed.
+- Default `--recode` and `--recode-vcf-gz` use sample projection for
+  eligible indexed text VCFs. Supported layouts copy retained columns verbatim
+  for 50% to 80% retention. Other cases use strict projection or the full
+  parser. Compression workers remain part of the overall CPU budget.
 - Use `--recode` for the default deterministic `.vcf.gz` result. Use
   `--recode-vcf` only when an uncompressed VCF is genuinely required.
 - Add `--recode-INFO-all` when all input INFO annotations must be retained.
@@ -439,6 +543,8 @@ four threads but do not build a one-use index. Existing sidecars are never
 overwritten. `--input-backend stream|indexed` remains an advanced override,
 and `--bcftools FILE` selects the executable used when adaptive CSI
 construction is profitable.
+
+**Historical benchmarks on the Intel Core i9-14900KF workstation**
 
 ## v0.14.2 unified portable A/B
 

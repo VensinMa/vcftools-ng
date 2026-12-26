@@ -9,6 +9,8 @@
 #include <atomic>
 #include <bit>
 #include <cerrno>
+#include <charconv>
+#include <concepts>
 #include <cmath>
 #include <condition_variable>
 #include <chrono>
@@ -32,13 +34,18 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <unordered_set>
 #include <utility>
 #include <vector>
 
 #include <unistd.h>
+#ifdef VCFTOOLS_NG_LAPACK_SONAME
+#include <dlfcn.h>
+#endif
 
+#include "automatic_cpu.h"
 #include "fast_counts.h"
 #include "exact_hwe.h"
 #include "input_source.h"
@@ -47,6 +54,7 @@
 #include "output_transaction.h"
 #include "resource_budget.h"
 #include "run_logger.h"
+#include "thread_start.h"
 #include "version.h"
 
 namespace {
@@ -71,8 +79,9 @@ struct Options {
     std::string output_prefix = "out";
     std::string log_file;
     bool no_log_file = false;
-    unsigned requested_threads =
-        vcftools_ng::input::detect_available_threads().count;
+    const vcftools_ng::input::AvailableThreads available =
+        vcftools_ng::input::detect_available_threads();
+    unsigned requested_threads = available.count;
     unsigned threads =
         std::min(kAutomaticThreadCap, requested_threads);
     bool threads_explicit = false;
@@ -185,8 +194,16 @@ struct QueryPlan {
     bool any_site_stat = false;
     bool fused_recode = false;
     bool fused_eligible = false;
+    bool filtered_plain_recode_only = false;
+    bool ld_dosage_only = false;
     std::string input_format;
     std::string fallback_reason;
+
+    bool text_vcf() const noexcept {
+        return input_format == "Plain VCF" ||
+               input_format == "BGZF VCF" ||
+               input_format == "gzip-compressed VCF";
+    }
 };
 
 QueryPlan compile_query_plan(const Options& options) {
@@ -269,11 +286,7 @@ QueryPlan compile_query_plan(const Options& options) {
         }
     };
 
-    const bool text_input =
-        plan.input_format == "Plain VCF" ||
-        plan.input_format == "BGZF VCF" ||
-        plan.input_format == "gzip-compressed VCF";
-    if (!text_input) {
+    if (!plan.text_vcf()) {
         reject("the fused parser supports text VCF input; detected " +
                plan.input_format);
     }
@@ -303,6 +316,23 @@ QueryPlan compile_query_plan(const Options& options) {
         !options.output_diff_individuals_in_files &&
         !options.output_diff_site_discordance &&
         !options.output_diff_individual_discordance;
+    // Site selection and thinning still run in their usual stages. No
+    // sample reductions or genotype filters may observe a projected row.
+    const auto* generic_ld = std::getenv("VCFTOOLS_NG_TEST_LD_INPUT_GENERIC");
+    plan.ld_dosage_only =
+        options.output_genotype_r2 && !options.output_pca &&
+        !plan.any_site_stat && !plan.need_recode &&
+        !options.output_individual_depth &&
+        !options.output_individual_missingness &&
+        !options.output_heterozygosity && !options.output_hardy_weinberg &&
+        !plan.frequency_filter_active && !plan.genotype_filter_active &&
+        !plan.mean_depth_filter_active &&
+        options.min_alleles == 2 && options.max_alleles == 2 &&
+        !(generic_ld && std::strcmp(generic_ld, "1") == 0);
+    plan.filtered_plain_recode_only =
+        supported_outputs && options.output_recode &&
+        !options.output_recode_vcf_gz && !plan.any_site_stat &&
+        plan.genotype_filter_active;
     if (!supported_outputs) {
         reject("one or more requested analyses require the general "
                "compatibility pipeline");
@@ -312,8 +342,17 @@ QueryPlan compile_query_plan(const Options& options) {
         !options.samples_to_exclude.empty() ||
         !options.sample_keep_files.empty() ||
         !options.sample_exclude_files.empty();
+    // A whole-contig selection can restrict the tabix planning pass.
+    // Keep intersections with sample and position lists on the generic path.
+    const bool indexed_chromosomes =
+        plan.input_format == "BGZF VCF" && options.threads >= 4 &&
+        !plan.need_recode && !sample_selection_active &&
+        options.positions_file.empty() && options.exclude_positions_file.empty() &&
+        !options.output_site_quality && !options.output_site_pi &&
+        !plan.genotype_filter_active && !plan.frequency_filter_active &&
+        !plan.mean_depth_filter_active;
     const bool supported_selection =
-        options.chromosomes_to_keep.empty() &&
+        (options.chromosomes_to_keep.empty() || indexed_chromosomes) &&
         options.chromosomes_to_exclude.empty() &&
         options.start_position == -1 &&
         options.end_position == std::numeric_limits<int>::max() &&
@@ -840,7 +879,7 @@ GENERAL OPTIONS:
   --no-log-file               Disable the log file; keep terminal diagnostics
                                (vcftools-ng extension)
   -t, --threads N              Strict shared CPU budget for all stages
-                               (default: intersect detected limits, max 128)
+                               (default: automatic within detected limits)
   --batch-size N               Records per pipeline batch (default: 2048)
   --compat exact               Exact VCFtools 0.1.17 compatibility mode
                                (default and currently the only mode)
@@ -855,8 +894,15 @@ THREAD BUDGET:
   I/O and ordered-queue workers may overlap while blocked, but cannot execute
   on more than N cores. HTSlib decode, filtering/statistics, BGZF or BCF output,
   serialization, and coordination share this CPU budget. Automatic mode intersects
-  scheduler, affinity, cgroup, and hardware limits and is capped at 128.
+  scheduler, affinity, cgroup, and hardware limits. The usual automatic cap
+  is 128. A single large indexed BGZF --counts run on fast storage may use
+  complete SMT pairs on Linux, up to 192 logical CPUs.
+  On Linux, concurrent runs by the same user with the same inherited CPU
+  set and allocation prefer separate physical cores and local NUMA nodes.
+  Default jobs share the available budget. Indexed statistics can adapt at
+  shard boundaries. No extra launcher or memory binding is required.
   Explicit N is not capped at 128 but is reduced to the effective allocation.
+  Concurrent runs can change placement without reducing explicit budgets.
   Allocation grows conservatively on large hosts; useful scaling still
   depends on the input format, workload, and storage.
 
@@ -1332,8 +1378,7 @@ Options parse_options(int argc, char** argv) {
     }
     if (options.threads_explicit) {
         options.threads = std::min(
-            options.requested_threads,
-            vcftools_ng::input::detect_available_threads().count);
+            options.requested_threads, options.available.count);
     }
     if (!(options.output_freq || options.output_freq2 ||
           options.output_counts ||
@@ -2237,14 +2282,15 @@ std::string original_compatible_bcf_vcf_header(
 class DeterministicBgzfWriter {
 public:
     DeterministicBgzfWriter(
-        const std::string& path, unsigned compression_threads)
+        const std::string& path, unsigned compression_threads,
+        std::size_t blocks_per_worker = 2, bool grow_on_demand = false)
         : final_path_(path),
           output_(
               vcftools_ng::output::stage_path(path),
               std::ios::binary | std::ios::trunc),
           maximum_in_flight_(
               std::max<std::size_t>(
-                  4, std::max(1u, compression_threads) * 2)),
+                  4, std::max(1u, compression_threads) * blocks_per_worker)),
           compression_threads_(compression_threads) {
         if (!output_) {
             fail("Could not open BGZF output: " + path);
@@ -2259,9 +2305,10 @@ public:
                     std::make_unique<CompressionContext>();
             }
             workers_.reserve(compression_threads_);
-            for (unsigned worker = 0; worker < compression_threads_;
-                 ++worker) {
-                workers_.emplace_back([this] { compression_worker(); });
+            if (!grow_on_demand) {
+                while (workers_.size() < compression_threads_) {
+                    start_worker();
+                }
             }
         } catch (...) {
             record_failure(std::current_exception());
@@ -2280,6 +2327,10 @@ public:
         if (!finished_) {
             cancel_and_join();
         }
+    }
+
+    std::size_t started_workers() const noexcept {
+        return workers_.size();
     }
 
     void append(const void* data, std::size_t length) {
@@ -2450,10 +2501,28 @@ private:
         if (failure_) {
             std::rethrow_exception(failure_);
         }
+        const bool grow = vcftools_ng::resources::grow_bgzf_pool(
+            workers_.size(), compression_threads_, next_job_id_,
+            pending_.size(), input.empty());
         pending_.push_back(Job{next_job_id_++, std::move(input)});
         ++in_flight_;
         lock.unlock();
         work_available_.notify_one();
+        // Only the producer modifies workers_. If a launch throws, finish()
+        // or the writer destructor cancels and joins the partial pool.
+        if (grow) {
+            start_worker();
+        }
+    }
+
+    void start_worker() {
+        if (workers_.size() == 1) {
+            const char* fault = std::getenv("VCFTOOLS_NG_TEST_FAIL_THREAD_START");
+            if (fault && std::strcmp(fault, "bgzf") == 0) {
+                fail("Injected thread startup failure in bgzf");
+            }
+        }
+        workers_.emplace_back([this] { compression_worker(); });
     }
 
     void compression_worker() {
@@ -2874,9 +2943,15 @@ public:
         return active_ ? output_header_.get() : input_header;
     }
 
+    // Indexed VCF readers can deliver records in output sample order.
+    void use_projected_input() {
+        std::iota(indices_.begin(), indices_.end(), 0);
+        imap_.clear();
+    }
+
     void subset_record(
         bcf1_t* record, bcf_hdr_t* worker_output_header) const {
-        if (!active_) {
+        if (imap_.empty()) {
             return;
         }
         if (bcf_subset(
@@ -2936,6 +3011,14 @@ public:
         load_bed(options.bed_file, header);
     }
 
+    bool listed(int rid, hts_pos_t pos) const {
+        const auto key = make_key(rid, static_cast<int>(pos + 1));
+        return (options_.positions_file.empty() ||
+                positions_to_keep_.contains(key)) &&
+               (options_.exclude_positions_file.empty() ||
+                !positions_to_exclude_.contains(key));
+    }
+
     bool keep(bcf1_t* record, bcf_hdr_t* header) const {
         if (!active_) {
             return true;
@@ -2966,17 +3049,8 @@ public:
             return false;
         }
 
-        if (!options_.positions_file.empty()) {
-            if (!positions_to_keep_.contains(
-                    make_key(record->rid, position))) {
-                return false;
-            }
-        }
-        if (!options_.exclude_positions_file.empty()) {
-            if (positions_to_exclude_.contains(
-                    make_key(record->rid, position))) {
-                return false;
-            }
+        if (!listed(record->rid, record->pos)) {
+            return false;
         }
         if (!options_.bed_file.empty()) {
             bcf_unpack(record, BCF_UN_STR);
@@ -3007,37 +3081,13 @@ private:
     static void load_positions(
         const std::string& path, bcf_hdr_t* header,
         std::unordered_set<uint64_t>& output) {
-        if (path.empty()) {
-            return;
-        }
-        HtsFilePtr input(hts_open(path.c_str(), "r"));
-        if (!input) {
-            fail("Could not open positions file: " + path);
-        }
-        kstring_t line{0, 0, nullptr};
-        int status = 0;
-        while ((status = hts_getline(input.get(), '\n', &line)) >= 0) {
-            if (line.l == 0 || line.s[0] == '#') {
-                continue;
-            }
-            std::istringstream fields(
-                std::string(line.s, line.l));
-            std::string chromosome;
-            int position = 0;
-            if (!(fields >> chromosome >> position)) {
-                std::free(line.s);
-                fail("Invalid positions line in " + path);
-            }
-            const int rid = bcf_hdr_name2id(header, chromosome.c_str());
-            if (rid >= 0) {
-                output.insert(make_key(rid, position));
-            }
-        }
-        if (status < -1) {
-            std::free(line.s);
-            fail("Could not completely read positions file: " + path);
-        }
-        std::free(line.s);
+        vcftools_ng::input::for_each_position(
+            path, [&](const std::string& chromosome, int position) {
+                const int rid = bcf_hdr_name2id(header, chromosome.c_str());
+                if (rid >= 0) {
+                    output.insert(make_key(rid, position));
+                }
+            });
     }
 
     void load_bed(const std::string& path, bcf_hdr_t* header) {
@@ -3230,11 +3280,34 @@ enum IndividualState : uint8_t {
     kObservedHomozygote = 1U << 3,
 };
 
+// Three bit planes per site: complete calls, one reference copy and
+// two reference copies. The final word is zero padded in every plane.
+void pack_ld_genotypes(std::vector<std::uint64_t>& bits,
+                       const int8_t* dosage, std::size_t samples) {
+    const std::size_t words = (samples + 63) / 64;
+    bits.resize(words * 3);
+    for (std::size_t word = 0; word < words; ++word) {
+        std::uint64_t valid = 0, one = 0, two = 0;
+        const std::size_t begin = word * 64;
+        const std::size_t end = std::min(begin + 64, samples);
+        for (std::size_t i = begin; i < end; ++i) {
+            const auto shift = i - begin;
+            valid |= std::uint64_t(dosage[i] >= 0) << shift;
+            one |= std::uint64_t(dosage[i] == 1) << shift;
+            two |= std::uint64_t(dosage[i] == 2) << shift;
+        }
+        bits[word] = valid;
+        bits[words + word] = one;
+        bits[words * 2 + word] = two;
+    }
+}
+
 struct BatchAnalysisPayload {
     std::size_t sample_count = 0;
     std::vector<uint8_t> individual_state;
     std::vector<int32_t> individual_depth;
     std::vector<int8_t> genotype_dosage;
+    std::vector<std::vector<std::uint64_t>> ld_bits;
 
     void reset(std::size_t row_count, std::size_t selected_samples,
                const Options& options) {
@@ -3536,6 +3609,28 @@ extern "C" void dgeev_(
     double* wr, double* wi, double* vl, int* ldvl, double* vr,
     int* ldvr, double* work, int* lwork, int* info);
 
+auto pca_solver() -> decltype(&dgeev_) {
+#ifdef VCFTOOLS_NG_LAPACK_SONAME
+    // Keep the runtime loaded for the lifetime of its function pointer.
+    // No BLAS constructors can start a worker pool before main() this way.
+    static const auto solve = [] {
+        void* library = dlopen(VCFTOOLS_NG_LAPACK_SONAME, RTLD_NOW | RTLD_LOCAL);
+        if (!library) {
+            fail(std::string("Cannot load LAPACK for PCA: ") + dlerror());
+        }
+        dlerror();
+        void* symbol = dlsym(library, "dgeev_");
+        if (const char* error = dlerror()) {
+            fail(std::string("Cannot resolve LAPACK dgeev_ for PCA: ") + error);
+        }
+        return reinterpret_cast<decltype(&dgeev_)>(symbol);
+    }();
+    return solve;
+#else
+    return &dgeev_;
+#endif
+}
+
 struct EigenResult {
     std::vector<double> real;
     std::vector<double> imaginary;
@@ -3570,7 +3665,7 @@ EigenResult legacy_dgeev(
         static_cast<std::size_t>(4) * dimension);
     int work_size = 4 * dimension;
     int info = 0;
-    dgeev_(
+    pca_solver()(
         &jobvl, &jobvr, &dimension, column_major.data(),
         &leading_dimension, result.real.data(),
         result.imaginary.data(), left_vectors.data(),
@@ -3899,6 +3994,33 @@ void clear_info_fields(bcf_hdr_t* header, bcf1_t* record) {
     }
 }
 
+// Count a verified, biallelic GT vector. Any other code, including
+// vector-end padding for non-diploids, goes through the ordinary decoder.
+// A phased missing second allele affects .lmiss but never allele counts.
+bool diploid_counts(const int32_t* gt, int samples, bool legacy_missing, SiteResult& result) {
+    std::uint32_t ref = 0, alt = 0, phased_missing = 0;
+    unsigned invalid = 0;
+    for (int i = 0; i < samples; ++i) {
+        const auto a = static_cast<unsigned>(gt[i * 2]);
+        const auto b = static_cast<unsigned>(gt[i * 2 + 1]);
+        invalid |= (a > 5) | (b > 5);
+        ref += ((a >> 1) == 1) + ((b >> 1) == 1);
+        alt += ((a >> 1) == 2) + ((b >> 1) == 2);
+        phased_missing += b == 1;
+    }
+    if (invalid) {
+        return false;
+    }
+    result.allele_counts.assign(2, 0);
+    result.allele_counts[0] = ref;
+    result.allele_counts[1] = alt;
+    result.non_missing_chromosomes = ref + alt;
+    result.n_data = static_cast<std::uint32_t>(samples) * 2u -
+                    (legacy_missing ? phased_missing : 0u);
+    result.n_missing = result.n_data - result.non_missing_chromosomes;
+    return true;
+}
+
 SiteResult process_site(const Options& options,
                         const QueryPlan& plan,
                         const SiteSelector& selector,
@@ -3909,7 +4031,7 @@ SiteResult process_site(const Options& options,
                         Scratch& scratch,
                         uint8_t* individual_state,
                         int32_t* individual_depth,
-                        int8_t* genotype_dosage) {
+                        int8_t* genotype_dosage, bool simple_bcf = false) {
     SiteResult result;
     if (!selector.keep(record, header)) {
         return result;
@@ -3953,12 +4075,67 @@ SiteResult process_site(const Options& options,
         max_ploidy = gt_count / sample_count;
     }
 
+    const auto set_position = [&] {
+        const char* chromosome =
+            record->rid >= 0
+                ? bcf_hdr_id2name(header, record->rid)
+                : nullptr;
+        if (chromosome == nullptr) {
+            fail(
+                "Variant chromosome is absent from the parsed VCF/BCF "
+                "header; use the ordered stream backend or add complete "
+                "##contig declarations");
+        }
+        result.chrom = chromosome;
+        result.pos = record->pos + 1;
+    };
+
+    // The LD bitsets use the count of reference copies for complete
+    // diploids only. BatchAnalysisPayload initializes other dosages to -1.
+    // Wider rows use the general ploidy checks, including selected samples.
+    if (plan.ld_dosage_only && max_ploidy == 2 && genotype_dosage) {
+        set_position();
+        const auto& indices = samples.indices();
+        for (std::size_t i = 0; i < indices.size(); ++i) {
+            const int32_t* gt = scratch.gt + 2 * indices[i];
+            if (gt[0] != bcf_int32_vector_end &&
+                gt[1] != bcf_int32_vector_end &&
+                !bcf_gt_is_missing(gt[0]) && !bcf_gt_is_missing(gt[1])) {
+                genotype_dosage[i] = static_cast<int8_t>(
+                    (bcf_gt_allele(gt[0]) == 0) + (bcf_gt_allele(gt[1]) == 0));
+            }
+        }
+        result.kept = true;
+        return result;
+    }
+
     int dp_count = -1;
     if (plan.need_dp) {
         dp_count = bcf_get_format_int32(
             header, record, "DP", &scratch.dp, &scratch.dp_capacity);
     }
 
+    if (simple_bcf && max_ploidy == 2 && record->n_allele == 2 &&
+        record->n_sample == static_cast<unsigned>(sample_count) &&
+        (!plan.need_dp || dp_count == sample_count) &&
+        diploid_counts(scratch.gt, sample_count, options.output_missing_site, result)) {
+        if (plan.need_dp) {
+            for (int i = 0; i < sample_count; ++i) {
+                const int32_t dp = scratch.dp[i];
+                if (dp >= 0) {
+                    result.depth_sums.add(static_cast<std::uint32_t>(dp));
+                }
+            }
+        }
+        set_position();
+        if (plan.need_allele_strings) {
+            result.alleles.reserve(2);
+            result.alleles.emplace_back(record->d.allele[0]);
+            result.alleles.emplace_back(record->d.allele[1]);
+        }
+        result.kept = true;
+        return result;
+    }
     int gq_count = -1;
     if (plan.need_gq) {
         gq_count = bcf_get_format_int32(
@@ -4245,18 +4422,7 @@ SiteResult process_site(const Options& options,
     }
 
     if (plan.need_chromosome) {
-        const char* chromosome =
-            record->rid >= 0
-                ? bcf_hdr_id2name(header, record->rid)
-                : nullptr;
-        if (chromosome == nullptr) {
-            fail(
-                "Variant chromosome is absent from the parsed VCF/BCF "
-                "header; use the ordered stream backend or add complete "
-                "##contig declarations");
-        }
-        result.chrom = chromosome;
-        result.pos = record->pos + 1;
+        set_position();
     }
     if (plan.need_quality) {
         result.quality = quality;
@@ -4324,6 +4490,174 @@ SiteResult process_site(const Options& options,
     result.kept = true;
     return result;
 }
+
+bool independent_bcf_statistics(const Options& o, const QueryPlan& plan) {
+    return plan.input_format == "BCF" && plan.any_site_stat && !plan.need_recode &&
+        !o.output_site_quality && !o.output_site_pi && !o.output_individual_depth &&
+        !o.output_individual_missingness && !o.output_heterozygosity &&
+        !o.output_hardy_weinberg && o.pi_window_size == 0 &&
+        o.tajima_window_size == 0 && o.fst_population_files.empty() &&
+        !o.output_genotype_r2 && !o.output_pca && o.thin_distance == -1;
+}
+
+// Estimate work from a regular file and an existing index. Never read a
+// stream or create a sidecar to decide how many CPUs to request.
+vcftools_ng::input::ReaderHints reader_hints(const Options& o) {
+    if (o.threads_explicit || o.threads < 16 ||
+        o.input_backend != vcftools_ng::input::Backend::automatic ||
+        !o.chromosomes_to_keep.empty() || !o.chromosomes_to_exclude.empty() ||
+        o.start_position != -1 || o.end_position != std::numeric_limits<int>::max() ||
+        !o.positions_file.empty() || !o.exclude_positions_file.empty()) {
+        return {};
+    }
+    // Repeated affinity changes on short scans cost more than they save.
+    constexpr std::uintmax_t mib = 1024 * 1024;
+    std::error_code ec;
+    const auto bytes = std::filesystem::file_size(o.input, ec);
+    if (ec || bytes == 0 ||
+        !(std::filesystem::is_regular_file(o.input + ".tbi", ec) ||
+          std::filesystem::is_regular_file(o.input + ".csi", ec))) {
+        return {};
+    }
+    const auto plan = compile_query_plan(o);
+    const bool bgzf = plan.fused_eligible && !plan.need_recode &&
+                      plan.input_format == "BGZF VCF";
+    const bool smt = bgzf && o.requested_threads >= 64 && o.requested_threads <= 192 &&
+        bytes >= 64 * mib * o.requested_threads && o.output_counts && !o.output_freq &&
+        !o.output_freq2 && !o.output_missing_site && !o.output_site_quality &&
+        !o.output_site_pi && o.samples_to_keep.empty() && o.samples_to_exclude.empty() &&
+        o.sample_keep_files.empty() && o.sample_exclude_files.empty() &&
+        !plan.need_dp && !plan.need_gq && !plan.need_ft && !plan.frequency_filter_active &&
+        vcftools_ng::input::describe_storage(o.input) == "non-rotational";
+    const bool adaptive = bgzf || independent_bcf_statistics(o, plan);
+    return {smt ? o.requested_threads : 0, adaptive, adaptive && bytes >= 8 * mib * o.threads};
+}
+
+struct SiteText {
+    std::string bytes;
+    SiteText& operator<<(char ch) {
+        bytes.push_back(ch);
+        return *this;
+    }
+    SiteText& operator<<(std::string_view value) {
+        bytes.append(value);
+        return *this;
+    }
+    template<std::integral Int>
+    SiteText& operator<<(Int value) {
+        char buf[32];
+        const auto [ptr, ec] = std::to_chars(buf, buf + sizeof(buf), value);
+        if (ec != std::errc{}) {
+            fail("Could not format integer");
+        }
+        bytes.append(buf, ptr);
+        return *this;
+    }
+    SiteText& operator<<(double value) {
+        char buf[64];
+        // Match the classic defaultfloat precision used by Outputs.
+        const auto [ptr, ec] = std::to_chars(
+            buf, buf + sizeof(buf), value, std::chars_format::general, 6);
+        if (ec != std::errc{}) {
+            fail("Could not format site statistic");
+        }
+        bytes.append(buf, ptr);
+        return *this;
+    }
+};
+
+template<typename Sink>
+void write_statistics(const Options& options_, const SiteResult& result, Sink& freq_,
+                      Sink& counts_, Sink& missing_, Sink& depth_, Sink& mean_depth_) {
+    if (options_.output_freq || options_.output_freq2) {
+        freq_ << result.chrom << '\t' << result.pos << '\t'
+              << result.allele_counts.size() << '\t'
+              << result.non_missing_chromosomes;
+        for (std::size_t i = 0; i < result.allele_counts.size(); ++i) {
+            const double frequency =
+                result.allele_counts[i] /
+                static_cast<double>(result.non_missing_chromosomes);
+            freq_ << '\t';
+            if (options_.output_freq) {
+                freq_ << result.alleles[i] << ':';
+            }
+            freq_ << frequency;
+        }
+        freq_ << '\n';
+    }
+    if (options_.output_counts) {
+        counts_ << result.chrom << '\t' << result.pos << '\t'
+                << result.allele_counts.size() << '\t'
+                << result.non_missing_chromosomes;
+        for (std::size_t i = 0; i < result.alleles.size(); ++i) {
+            counts_ << '\t' << result.alleles[i] << ':'
+                    << result.allele_counts[i];
+        }
+        counts_ << '\n';
+    }
+    if (options_.output_missing_site) {
+        missing_ << result.chrom << '\t' << result.pos << '\t'
+                 << result.n_data << '\t'
+                 << result.n_genotype_filtered << '\t'
+                 << result.n_missing << '\t'
+                 << result.n_missing /
+                        static_cast<double>(result.n_data)
+                 << '\n';
+    }
+    if (options_.output_site_depth) {
+        depth_ << result.chrom << '\t' << result.pos << '\t'
+               << (options_.corrected_depth_arithmetic
+                       ? result.depth_sums.corrected_sum()
+                       : result.depth_sums.legacy_sum())
+               << '\t'
+               << (options_.corrected_depth_arithmetic
+                       ? result.depth_sums.corrected_sumsq()
+                       : result.depth_sums.legacy_sumsq())
+               << '\n';
+    }
+    if (options_.output_site_mean_depth) {
+        const double sum = options_.corrected_depth_arithmetic
+                               ? static_cast<double>(
+                                     result.depth_sums.corrected_sum())
+                               : static_cast<double>(
+                                     result.depth_sums.legacy_sum());
+        const double sumsq = options_.corrected_depth_arithmetic
+                                 ? static_cast<double>(
+                                       result.depth_sums.corrected_sumsq())
+                                 : static_cast<double>(
+                                       result.depth_sums.legacy_sumsq());
+        const double count =
+            static_cast<double>(result.depth_sums.count());
+        const double mean = sum / count;
+        const double variance =
+            ((sumsq / count) - (mean * mean)) *
+            count / (count - 1.0);
+        mean_depth_ << result.chrom << '\t' << result.pos << '\t';
+        if (std::isnan(mean)) {
+            mean_depth_ << "-nan";
+        } else {
+            mean_depth_ << mean;
+        }
+        mean_depth_ << '\t';
+        if (std::isnan(variance)) {
+            mean_depth_ << "-nan";
+        } else {
+            mean_depth_ << variance;
+        }
+        mean_depth_ << '\n';
+    }
+}
+
+struct SiteTextBlock {
+    SiteText freq, counts, missing, depth, mean_depth;
+    std::size_t kept = 0;
+    void append(const Options& options, const SiteResult& result) {
+        if (result.kept) {
+            ++kept;
+            write_statistics(options, result, freq, counts, missing, depth, mean_depth);
+        }
+    }
+};
 
 class Outputs {
 public:
@@ -4525,10 +4859,27 @@ public:
         recode_batch_.clear();
     }
 
+    void write_block(const SiteTextBlock& block) {
+        const auto put = [](std::ostream& out, const SiteText& data) {
+            if (!data.bytes.empty()) {
+                out.write(data.bytes.data(), static_cast<std::streamsize>(data.bytes.size()));
+                if (!out) {
+                    fail("Could not write statistics block");
+                }
+            }
+        };
+        put(freq_, block.freq);
+        put(counts_, block.counts);
+        put(missing_, block.missing);
+        put(depth_, block.depth);
+        put(mean_depth_, block.mean_depth);
+    }
+
     void write(const SiteResult& result,
                const uint8_t* individual_state,
                const int32_t* individual_depth,
-               const int8_t* genotype_dosage) {
+               const int8_t* genotype_dosage,
+               std::vector<std::uint64_t>* packed) {
         if (!result.kept) {
             return;
         }
@@ -4538,83 +4889,7 @@ public:
             options_.output_genotype_r2) {
             ordered_sites_.observe(result.chrom, result.pos);
         }
-        if (options_.output_freq || options_.output_freq2) {
-            freq_ << result.chrom << '\t' << result.pos << '\t'
-                  << result.allele_counts.size() << '\t'
-                  << result.non_missing_chromosomes;
-            for (std::size_t i = 0; i < result.allele_counts.size(); ++i) {
-                const double frequency =
-                    result.allele_counts[i] /
-                    static_cast<double>(result.non_missing_chromosomes);
-                freq_ << '\t';
-                if (options_.output_freq) {
-                    freq_ << result.alleles[i] << ':';
-                }
-                freq_ << frequency;
-            }
-            freq_ << '\n';
-        }
-        if (options_.output_counts) {
-            counts_ << result.chrom << '\t' << result.pos << '\t'
-                    << result.allele_counts.size() << '\t'
-                    << result.non_missing_chromosomes;
-            for (std::size_t i = 0; i < result.alleles.size(); ++i) {
-                counts_ << '\t' << result.alleles[i] << ':'
-                        << result.allele_counts[i];
-            }
-            counts_ << '\n';
-        }
-        if (options_.output_missing_site) {
-            missing_ << result.chrom << '\t' << result.pos << '\t'
-                     << result.n_data << '\t'
-                     << result.n_genotype_filtered << '\t'
-                     << result.n_missing << '\t'
-                     << result.n_missing /
-                            static_cast<double>(result.n_data)
-                     << '\n';
-        }
-        if (options_.output_site_depth) {
-            depth_ << result.chrom << '\t' << result.pos << '\t'
-                   << (options_.corrected_depth_arithmetic
-                           ? result.depth_sums.corrected_sum()
-                           : result.depth_sums.legacy_sum())
-                   << '\t'
-                   << (options_.corrected_depth_arithmetic
-                           ? result.depth_sums.corrected_sumsq()
-                           : result.depth_sums.legacy_sumsq())
-                   << '\n';
-        }
-        if (options_.output_site_mean_depth) {
-            const double sum = options_.corrected_depth_arithmetic
-                                   ? static_cast<double>(
-                                         result.depth_sums.corrected_sum())
-                                   : static_cast<double>(
-                                         result.depth_sums.legacy_sum());
-            const double sumsq = options_.corrected_depth_arithmetic
-                                     ? static_cast<double>(
-                                           result.depth_sums.corrected_sumsq())
-                                     : static_cast<double>(
-                                           result.depth_sums.legacy_sumsq());
-            const double count =
-                static_cast<double>(result.depth_sums.count());
-            const double mean = sum / count;
-            const double variance =
-                ((sumsq / count) - (mean * mean)) *
-                count / (count - 1.0);
-            mean_depth_ << result.chrom << '\t' << result.pos << '\t';
-            if (std::isnan(mean)) {
-                mean_depth_ << "-nan";
-            } else {
-                mean_depth_ << mean;
-            }
-            mean_depth_ << '\t';
-            if (std::isnan(variance)) {
-                mean_depth_ << "-nan";
-            } else {
-                mean_depth_ << variance;
-            }
-            mean_depth_ << '\n';
-        }
+        write_statistics(options_, result, freq_, counts_, missing_, depth_, mean_depth_);
         if (options_.output_site_quality) {
             site_quality_ << result.chrom << '\t' << result.pos << '\t'
                           << result.quality << '\n';
@@ -4659,28 +4934,11 @@ public:
             site.chrom = result.chrom;
             site.pos = result.pos;
             if (options_.output_genotype_r2) {
-                const std::size_t words =
-                    (sample_names_.size() + 63) / 64;
-                site.genotype_bits.assign(words * 3, 0);
-                std::uint64_t* const valid_bits =
-                    site.genotype_bits.data();
-                std::uint64_t* const one_bits = valid_bits + words;
-                std::uint64_t* const two_bits = one_bits + words;
-                for (std::size_t sample = 0;
-                     sample < sample_names_.size(); ++sample) {
-                    const int8_t dosage = genotype_dosage[sample];
-                    if (dosage < 0) {
-                        continue;
-                    }
-                    const std::uint64_t mask =
-                        std::uint64_t{1} << (sample & 63U);
-                    const std::size_t word = sample >> 6U;
-                    valid_bits[word] |= mask;
-                    if (dosage == 1) {
-                        one_bits[word] |= mask;
-                    } else if (dosage == 2) {
-                        two_bits[word] |= mask;
-                    }
+                if (packed) {
+                    site.genotype_bits = std::move(*packed);
+                } else {
+                    pack_ld_genotypes(site.genotype_bits, genotype_dosage,
+                                      sample_names_.size());
                 }
             }
             if (options_.output_pca) {
@@ -4760,36 +5018,39 @@ public:
                             << probabilities.heterozygote_excess
                             << '\n';
         }
-        for (std::size_t sample = 0; sample < sample_names_.size();
-             ++sample) {
-            if (options_.output_individual_depth &&
-                individual_depth[sample] >= 0) {
-                individual_depth_sum_[sample] +=
-                    individual_depth[sample];
-                ++individual_depth_count_[sample];
-            }
-            if (options_.output_individual_missingness) {
-                const uint8_t state = individual_state[sample];
-                if ((state & kGenotypeFiltered) != 0) {
-                    ++individual_filtered_count_[sample];
-                } else {
-                    ++individual_data_count_[sample];
-                    if ((state & kFirstAlleleMissing) != 0) {
-                        ++individual_missing_count_[sample];
+        // These rows exist only when a per-individual output is requested.
+        if (individual_state != nullptr || individual_depth != nullptr) {
+            for (std::size_t sample = 0; sample < sample_names_.size();
+                 ++sample) {
+                if (options_.output_individual_depth &&
+                    individual_depth[sample] >= 0) {
+                    individual_depth_sum_[sample] +=
+                        individual_depth[sample];
+                    ++individual_depth_count_[sample];
+                }
+                if (options_.output_individual_missingness) {
+                    const uint8_t state = individual_state[sample];
+                    if ((state & kGenotypeFiltered) != 0) {
+                        ++individual_filtered_count_[sample];
+                    } else {
+                        ++individual_data_count_[sample];
+                        if ((state & kFirstAlleleMissing) != 0) {
+                            ++individual_missing_count_[sample];
+                        }
                     }
                 }
-            }
-            if (options_.output_heterozygosity &&
-                result.heterozygosity_eligible &&
-                (individual_state[sample] &
-                 kCompleteDiploidGenotype) != 0) {
-                ++heterozygosity_sites_[sample];
-                if ((individual_state[sample] &
-                     kObservedHomozygote) != 0) {
-                    ++observed_homozygotes_[sample];
+                if (options_.output_heterozygosity &&
+                    result.heterozygosity_eligible &&
+                    (individual_state[sample] &
+                     kCompleteDiploidGenotype) != 0) {
+                    ++heterozygosity_sites_[sample];
+                    if ((individual_state[sample] &
+                         kObservedHomozygote) != 0) {
+                        ++observed_homozygotes_[sample];
+                    }
+                    expected_homozygotes_[sample] +=
+                        result.expected_homozygosity;
                 }
-                expected_homozygotes_[sample] +=
-                    result.expected_homozygosity;
             }
         }
         if (options_.output_recode || options_.output_recode_vcf_gz) {
@@ -5104,7 +5365,15 @@ private:
         }
     }
 
-    static std::pair<double, int> genotype_r2(
+    using LdMoments = std::array<std::uint64_t, 6>;
+
+    // Inline the same integer loop into each target. Keep the floating-point
+    // calculation and output formatting in the common baseline code.
+#if (defined(__x86_64__) || defined(__i386__)) && \
+    (defined(__GNUC__) || defined(__clang__))
+    [[gnu::always_inline]]
+#endif
+    static inline LdMoments count_ld_bits(
         const LdSite& first, const LdSite& second) {
         std::uint64_t x_sum = 0;
         std::uint64_t x2_sum = 0;
@@ -5155,6 +5424,26 @@ private:
                 4 * std::popcount(
                         first_two_common & second_two_common);
         }
+        return {x_sum, x2_sum, y_sum, y2_sum, xy_sum, individual_count};
+    }
+
+    static LdMoments ld_generic(
+        const LdSite& first, const LdSite& second) {
+        return count_ld_bits(first, second);
+    }
+
+#if (defined(__x86_64__) || defined(__i386__)) && \
+    (defined(__GNUC__) || defined(__clang__))
+    [[gnu::target("popcnt")]]
+    static LdMoments ld_popcnt(
+        const LdSite& first, const LdSite& second) {
+        return count_ld_bits(first, second);
+    }
+#endif
+
+    static std::pair<double, int> genotype_r2(const LdMoments& moments) {
+        const auto& [x_sum, x2_sum, y_sum, y2_sum, xy_sum, individual_count] =
+            moments;
         double x = static_cast<double>(x_sum);
         double x2 = static_cast<double>(x2_sum);
         double y = static_cast<double>(y_sum);
@@ -5178,6 +5467,19 @@ private:
         if (!options_.output_genotype_r2 || ld_sites_.size() < 2) {
             return;
         }
+        auto count_pair = &ld_generic;
+#if (defined(__x86_64__) || defined(__i386__)) && \
+    (defined(__GNUC__) || defined(__clang__))
+        // Dispatch once, outside both pair loops. Tests may disable hardware
+        // dispatch, but can never force an instruction unavailable on the CPU.
+        const char* generic = std::getenv("VCFTOOLS_NG_TEST_LD_GENERIC");
+        if (__builtin_cpu_supports("popcnt") &&
+            !(generic && std::strcmp(generic, "1") == 0)) {
+            count_pair = &ld_popcnt;
+        }
+#endif
+        std::cerr << "LD bit counts: "
+                  << (count_pair == &ld_generic ? "generic" : "popcnt") << '\n';
         constexpr std::size_t kLeftSitesPerBlock = 64;
         const std::size_t left_count = ld_sites_.size() - 1;
         const std::size_t block_count =
@@ -5189,7 +5491,6 @@ private:
             options_.threads > 1 ? options_.threads - 1 : 0,
             block_count);
         std::vector<std::thread> workers;
-        workers.reserve(worker_count);
         const int minimum_snp_distance =
             std::max(1, options_.ld_snp_window_min);
         const auto process_blocks = [&] {
@@ -5231,7 +5532,7 @@ private:
                                 break;
                             }
                             const auto [r2, individual_count] =
-                                genotype_r2(first, second);
+                                genotype_r2(count_pair(first, second));
                             if (options_.min_r2 > 0.0 &&
                                 (r2 < options_.min_r2 ||
                                  std::isnan(r2))) {
@@ -5249,9 +5550,10 @@ private:
         if (worker_count == 0) {
             process_blocks();
         } else {
-            for (std::size_t worker = 0; worker < worker_count; ++worker) {
-                workers.emplace_back(process_blocks);
-            }
+            vcftools_ng::threads::start_pool(
+                workers, worker_count, "ld",
+                [&] { next_block.store(block_count, std::memory_order_relaxed); },
+                [&](std::size_t) { process_blocks(); });
         }
         for (auto& worker : workers) {
             worker.join();
@@ -5309,7 +5611,6 @@ private:
                 (site_count + kPcaSitesPerBlock - 1) /
                     kPcaSitesPerBlock);
         std::vector<std::thread> normalise_workers;
-        normalise_workers.reserve(normalise_worker_count);
         const auto normalise_sites = [&] {
                 while (true) {
                     const std::size_t begin =
@@ -5346,10 +5647,10 @@ private:
         if (normalise_worker_count == 0) {
             normalise_sites();
         } else {
-            for (std::size_t worker = 0;
-                 worker < normalise_worker_count; ++worker) {
-                normalise_workers.emplace_back(normalise_sites);
-            }
+            vcftools_ng::threads::start_pool(
+                normalise_workers, normalise_worker_count, "pca-sites",
+                [&] { next_site.store(site_count, std::memory_order_relaxed); },
+                [&](std::size_t) { normalise_sites(); });
         }
         for (auto& worker : normalise_workers) {
             worker.join();
@@ -5359,7 +5660,6 @@ private:
             options_.threads > 1 ? options_.threads - 1 : 0,
             individuals);
         std::vector<std::thread> workers;
-        workers.reserve(worker_count);
         const auto compute_rows = [&] {
                 while (true) {
                     const std::size_t row = next_row.fetch_add(1);
@@ -5385,9 +5685,10 @@ private:
         if (worker_count == 0) {
             compute_rows();
         } else {
-            for (std::size_t worker = 0; worker < worker_count; ++worker) {
-                workers.emplace_back(compute_rows);
-            }
+            vcftools_ng::threads::start_pool(
+                workers, worker_count, "pca-rows",
+                [&] { next_row.store(individuals, std::memory_order_relaxed); },
+                [&](std::size_t) { compute_rows(); });
         }
         for (auto& worker : workers) {
             worker.join();
@@ -5530,11 +5831,18 @@ public:
             outputs_.write(
                 result, analysis.state_row(row),
                 analysis.depth_row(row),
-                analysis.dosage_row(row));
+                analysis.dosage_row(row),
+                analysis.ld_bits.empty() ? nullptr : &analysis.ld_bits[row]);
             ++summary_.total;
             summary_.kept += result.kept;
         }
         outputs_.end_batch();
+    }
+
+    void commit_block(const SiteTextBlock& block, std::size_t records) {
+        summary_.total += records;
+        summary_.kept += block.kept;
+        outputs_.write_block(block);
     }
 
     void finish() {
@@ -5549,6 +5857,41 @@ private:
     Outputs outputs_;
     ThinSelector thin_selector_;
     PipelineSummary summary_;
+};
+
+// Thread-local record decoding uses process_site just as in an ordinary
+// compute slice. The only data handed to the committer are formatted bytes.
+class BcfStatisticsBlock final : public vcftools_ng::input::IndexedBlock {
+public:
+    BcfStatisticsBlock(const Options& options, const QueryPlan& plan,
+                       const SiteSelector& selector, const SampleSelection& samples,
+                       bcf_hdr_t* header, Scratch& scratch, OrderedCommitter& committer)
+        : options_(options), plan_(plan), selector_(selector), samples_(samples),
+          header_(header), scratch_(scratch), committer_(committer),
+          simple_(plan.need_gt && !samples.active() && !plan.frequency_filter_active &&
+                  !plan.genotype_filter_active && !plan.mean_depth_filter_active) {}
+
+    std::size_t append(bcf1_t* record) override {
+        auto result = process_site(options_, plan_, selector_, samples_, header_,
+                                   nullptr, record, scratch_, nullptr, nullptr, nullptr, simple_);
+        block_.append(options_, result);
+        ++records_;
+        return block_.freq.bytes.size() + block_.counts.bytes.size() +
+               block_.missing.bytes.size() + block_.depth.bytes.size() +
+               block_.mean_depth.bytes.size();
+    }
+    void commit() override { committer_.commit_block(block_, records_); }
+private:
+    const Options& options_;
+    const QueryPlan& plan_;
+    const SiteSelector& selector_;
+    const SampleSelection& samples_;
+    bcf_hdr_t* header_;
+    Scratch& scratch_;
+    OrderedCommitter& committer_;
+    bool simple_;
+    SiteTextBlock block_;
+    std::size_t records_ = 0;
 };
 
 struct PipelineBatch {
@@ -5586,6 +5929,17 @@ PipelineSummary run_ordered_pipeline(
     vcftools_ng::input::OrderedShardSource& source,
     unsigned compute_threads, OrderedCommitter& committer,
     const QueryPlan& execution_plan) {
+    if (source.uses_blocks()) {
+        // HTSlib resizes per-worker decode buffers. Keep their size and
+        // pointer updates off the neighboring worker's cache line.
+        struct alignas(64) WorkerScratch { Scratch scratch; };
+        std::vector<WorkerScratch> work(source.resources().input_threads);
+        source.run_blocks([&](unsigned worker) {
+            return std::make_unique<BcfStatisticsBlock>(
+                options, execution_plan, selector, samples, header, work[worker].scratch, committer);
+        });
+        return committer.summary();
+    }
     constexpr std::size_t max_in_flight_batches = 3;
     const std::size_t slices_per_worker = 4;
     const std::size_t target_slice =
@@ -5637,20 +5991,23 @@ PipelineSummary run_ordered_pipeline(
                     analysis.dosage_row(index));
             }
             committer.commit(results, analysis);
+            source.recycle_records(records);
         }
         source.release_workers();
         return committer.summary();
     }
     PipelineState state;
     std::vector<HeaderPtr> worker_output_headers;
-    worker_output_headers.reserve(compute_threads);
-    for (unsigned worker = 0; worker < compute_threads; ++worker) {
+    // The output header is used only in the recode branch of process_site.
+    worker_output_headers.resize(compute_threads);
+    for (unsigned worker = 0; execution_plan.need_recode &&
+         worker < compute_threads; ++worker) {
         HeaderPtr duplicate(
             bcf_hdr_dup(samples.output_header(header)));
         if (!duplicate) {
             fail("Could not duplicate worker output header");
         }
-        worker_output_headers.push_back(std::move(duplicate));
+        worker_output_headers[worker] = std::move(duplicate);
     }
 
     const auto record_failure = [&](std::exception_ptr error) {
@@ -5706,6 +6063,12 @@ PipelineSummary run_ordered_pipeline(
                 batch->analysis.reset(
                     batch->records.size(),
                     static_cast<std::size_t>(samples.count()), options);
+                // Allocate slots before publishing the batch. Each slice
+                // owns disjoint rows until the ordered commit moves them.
+                if (execution_plan.ld_dosage_only &&
+                    options.thin_distance <= 0) {
+                    batch->analysis.ld_bits.resize(batch->records.size());
+                }
                 const std::size_t slice_count =
                     (batch->records.size() + slice_size - 1) /
                     slice_size;
@@ -5740,10 +6103,15 @@ PipelineSummary run_ordered_pipeline(
     });
 
     std::vector<std::thread> workers;
-    workers.reserve(compute_threads);
-    for (unsigned worker_index = 0; worker_index < compute_threads;
-         ++worker_index) {
-        workers.emplace_back([&, worker_index] {
+    // The reader is already running. A failed reserve or thread launch
+    // must release its batch-slot wait before any local state unwinds.
+    vcftools_ng::threads::start_pool(
+        workers, compute_threads, "compute",
+        [&] {
+            record_failure(std::current_exception());
+            reader.join();
+        },
+        [&](unsigned worker_index) {
             Scratch scratch;
             bcf_hdr_t* worker_output_header =
                 worker_output_headers[worker_index].get();
@@ -5785,6 +6153,13 @@ PipelineSummary run_ordered_pipeline(
                             slice.batch->analysis.state_row(index),
                             slice.batch->analysis.depth_row(index),
                             slice.batch->analysis.dosage_row(index));
+                        auto& analysis = slice.batch->analysis;
+                        if (!analysis.ld_bits.empty() &&
+                            slice.batch->results[index].kept) {
+                            pack_ld_genotypes(analysis.ld_bits[index],
+                                              analysis.dosage_row(index),
+                                              analysis.sample_count);
+                        }
                     }
                     if (slice.batch->remaining_slices.fetch_sub(
                             1, std::memory_order_acq_rel) == 1) {
@@ -5800,7 +6175,6 @@ PipelineSummary run_ordered_pipeline(
                 record_failure(std::current_exception());
             }
         });
-    }
 
     std::size_t next_batch = 0;
     try {
@@ -5828,6 +6202,7 @@ PipelineSummary run_ordered_pipeline(
             }
 
             committer.commit(batch->results, batch->analysis);
+            source.recycle_records(batch->records);
             ++next_batch;
             {
                 std::lock_guard lock(state.mutex);
@@ -6316,9 +6691,10 @@ std::optional<int> run_parallel_indexed_diff(const Options& options) {
         options.threads > 1 ? options.threads - 1 : 1,
         std::max<std::size_t>(1, chromosomes.size()));
     std::vector<std::thread> workers;
-    workers.reserve(worker_count);
-    for (std::size_t worker = 0; worker < worker_count; ++worker) {
-        workers.emplace_back([&] {
+    vcftools_ng::threads::start_pool(
+        workers, worker_count, "diff",
+        [&] { cancelled.store(true, std::memory_order_relaxed); },
+        [&](std::size_t) {
             try {
                 while (!cancelled.load(std::memory_order_relaxed)) {
                     const std::size_t rid =
@@ -6339,7 +6715,6 @@ std::optional<int> run_parallel_indexed_diff(const Options& options) {
                 cancelled.store(true, std::memory_order_relaxed);
             }
         });
-    }
     for (auto& worker : workers) {
         worker.join();
     }
@@ -6676,7 +7051,7 @@ int run_diff(const Options& options) {
     return 0;
 }
 
-int run(const Options& options) {
+int run(const Options& options, vcftools_ng::input::AutomaticCpu* jobs) {
     if (!options.diff_input.empty()) {
         std::cerr << "Execution kernel: two-file-diff\n"
                   << "Execution components: "
@@ -6687,10 +7062,7 @@ int run(const Options& options) {
     const QueryPlan query_plan = compile_query_plan(options);
     if (query_plan.fused_eligible) {
         const std::string& input_format = query_plan.input_format;
-        const bool text_vcf =
-            input_format == "Plain VCF" ||
-            input_format == "BGZF VCF" ||
-            input_format == "gzip-compressed VCF";
+        const bool text_vcf = query_plan.text_vcf();
         if (text_vcf) {
             std::cerr
                 << "Execution kernel: "
@@ -6749,9 +7121,10 @@ int run(const Options& options) {
             .bcftools_path = options.bcftools_path,
             .active_background_threads = 0,
             .index_path = {},
-            .selected_contigs = {},
+            .selected_contigs = options.chromosomes_to_keep,
             .start_position = -1,
             .end_position = std::numeric_limits<int>::max(),
+            .jobs = jobs,
         };
         std::ofstream fast_recode_plain;
         std::ostream* fast_recode_stream = nullptr;
@@ -6770,13 +7143,18 @@ int run(const Options& options) {
             }
         }
         if (text_vcf && options.output_recode_vcf_gz) {
+            const bool plain_to_bgzf_only =
+                input_format == "Plain VCF" && !options.output_recode &&
+                !query_plan.any_site_stat;
             fused_bgzf_resources =
                 vcftools_ng::resources::plan_fused_bgzf_recode(
-                    options.threads);
+                    options.threads, plain_to_bgzf_only);
             fast_recode_bgzf =
                 std::make_unique<DeterministicBgzfWriter>(
                     options.output_prefix + ".recode.vcf.gz",
-                    fused_bgzf_resources->compression_threads);
+                    fused_bgzf_resources->compression_threads,
+                    fused_bgzf_resources->blocks_per_worker,
+                    fused_bgzf_resources->grow_on_demand);
             fast_options.active_background_threads =
                 fused_bgzf_resources->compression_threads;
         }
@@ -6919,8 +7297,7 @@ int run(const Options& options) {
                     options.output_prefix + ".recode.vcf");
             }
             log_stage_time("output finalization", finalization_start);
-            const auto detected_threads =
-                vcftools_ng::input::detect_available_threads();
+            const auto& detected_threads = options.available;
             std::cerr
                 << "Selected backend: " << fast->backend << "\n"
                 << "Index used: "
@@ -6943,8 +7320,9 @@ int run(const Options& options) {
                         ? " (user specified)"
                         : " (auto from " +
                               detected_threads.source +
-                              (detected_threads.count >
-                                       kAutomaticThreadCap
+                              (options.threads > kAutomaticThreadCap
+                                   ? ", full SMT for large indexed counts)"
+                                   : detected_threads.count > kAutomaticThreadCap
                                    ? ", capped at 128)"
                                    : ")"))
                 << "\n"
@@ -6962,9 +7340,7 @@ int run(const Options& options) {
                         ? std::to_string(fast->compute_threads)
                         : "fused")
                 << ", output compression "
-                << (fused_bgzf_resources.has_value()
-                        ? fused_bgzf_resources->compression_threads
-                        : 0)
+                << (fast_recode_bgzf ? fast_recode_bgzf->started_workers() : 0)
                 << ", coordinator "
                 << (fused_bgzf_resources.has_value()
                         ? fused_bgzf_resources->coordinator_threads
@@ -6981,9 +7357,7 @@ int run(const Options& options) {
                         : "fused")
                 << "\n"
                 << "Output compression threads: "
-                << (fused_bgzf_resources.has_value()
-                        ? fused_bgzf_resources->compression_threads
-                        : 0)
+                << (fast_recode_bgzf ? fast_recode_bgzf->started_workers() : 0)
                 << "\n"
                 << "Coordinator threads: "
                 << (fused_bgzf_resources.has_value()
@@ -7032,26 +7406,73 @@ int run(const Options& options) {
                     options.output_recode_vcf_gz
                 ? vcftools_ng::input::WorkloadProfile::full_recode
                 : vcftools_ng::input::WorkloadProfile::general,
+        .filtered_plain_recode_only = query_plan.filtered_plain_recode_only,
+        .project_ld_gt = query_plan.ld_dosage_only && query_plan.text_vcf(),
+        .bcf_site_stats = independent_bcf_statistics(options, query_plan) &&
+                          !std::getenv("VCFTOOLS_NG_TEST_FAIL_READER_AFTER_BATCHES") &&
+                          !std::getenv("VCFTOOLS_NG_TEST_FAIL_WORKER_AFTER_RECORDS"),
         .bcftools_path = options.bcftools_path,
         .active_background_threads = 0,
         .index_path = {},
         .selected_contigs = options.chromosomes_to_keep,
         .start_position = options.start_position,
         .end_position = options.end_position,
+        .jobs = jobs,
     };
-    auto source =
-        vcftools_ng::input::make_ordered_source(source_options);
+    source_options.output_workers = options.threads - source_options.total_threads;
+    // Keep the selectors alive until the source joins all workers, including
+    // on pipeline errors. Build them once even if auto falls back to stream.
+    std::optional<SiteSelector> sites;
+    std::optional<SampleSelection> selection;
+    const auto prepare_selection = [&](bcf_hdr_t* hdr) {
+        vcftools_ng::input::TextSelection plan;
+        if (options.output_genotype_r2 || options.output_pca ||
+            options.output_recode_bcf || !options.fst_population_files.empty()) {
+            return plan;
+        }
+        if (!options.positions_file.empty()) {
+            sites.emplace(options, hdr);
+            plan.keep_position = [&](int rid, hts_pos_t pos) {
+                return sites->listed(rid, pos);
+            };
+        }
+        const bool text_recode = options.output_recode || options.output_recode_vcf_gz;
+        if ((text_recode || !query_plan.need_recode) &&
+            (!options.samples_to_keep.empty() || !options.sample_keep_files.empty() ||
+             !options.samples_to_exclude.empty() || !options.sample_exclude_files.empty())) {
+            selection.emplace(options, hdr);
+            // For half to four fifths of the samples, retain whole
+            // columns and let HTSlib validate them during parsing. Wider
+            // recodes gain little from constructing a second text row.
+            const std::int64_t kept = selection->count();
+            const std::int64_t width = bcf_hdr_nsamples(hdr);
+            plan.sample_filter = true;
+            plan.statistics = !query_plan.need_recode && !query_plan.need_ft;
+            plan.wide = text_recode && !query_plan.need_ft &&
+                        kept * 2 >= width && kept * 5 <= width * 4;
+            if (plan.statistics || kept * 2 <= width || plan.wide) {
+                plan.samples = selection->indices();
+                plan.subset_header = selection->output_header(hdr);
+                plan.need_dp = query_plan.need_dp;
+                plan.need_gq = query_plan.need_gq;
+            }
+        }
+        return plan;
+    };
+    const auto& detected_threads = options.available;
+    auto source = vcftools_ng::input::make_ordered_source(
+        source_options, prepare_selection);
     log_stage_time("input/index planning", input_planning_start);
     bcf_hdr_t* header = source->header();
     validate_info_flag_filters(options, header);
-    const auto detected_threads =
-        vcftools_ng::input::detect_available_threads();
     const auto& resources = source->resources();
     const auto output_resources =
         vcftools_ng::resources::plan_generic_outputs(
             options.threads, options.output_recode_vcf_gz,
             options.output_recode_bcf);
 
+    const auto compute_label = source->uses_blocks()
+        ? "fused" : std::to_string(resources.compute_threads);
     std::cerr << "Input backend: " << source->backend_name()
               << " (" << source->description() << ")\n"
               << "Samples: " << bcf_hdr_nsamples(header) << "\n"
@@ -7065,8 +7486,9 @@ int run(const Options& options) {
                       ? " (user specified)"
                       : " (auto from " +
                             detected_threads.source +
-                            (detected_threads.count >
-                                     kAutomaticThreadCap
+                            (options.threads > kAutomaticThreadCap
+                                 ? ", full SMT for large indexed counts)"
+                                 : detected_threads.count > kAutomaticThreadCap
                                  ? ", capped at 128)"
                                  : ")"))
               << "\n"
@@ -7078,7 +7500,7 @@ int run(const Options& options) {
               << ", HTSlib I/O " << resources.hts_io_threads
               << ", HTSlib coordinator "
               << resources.hts_coordinator_threads
-              << ", compute " << resources.compute_threads
+              << ", compute " << compute_label
               << ", VCF compression "
               << output_resources.vcf_compression_threads
               << ", BCF compression "
@@ -7091,26 +7513,57 @@ int run(const Options& options) {
               << "HTSlib coordinator threads: "
               << resources.hts_coordinator_threads << "\n"
               << "Compute threads: "
-              << resources.compute_threads << "\n"
+              << compute_label << "\n"
               << "Planned input shards: "
               << source->planned_shards() << "\n"
               << "Batch size: " << options.batch_size << "\n";
 
     const auto pipeline_setup_start =
         std::chrono::steady_clock::now();
-    SiteSelector selector(options, header);
-    SampleSelection samples(options, header);
+    if (!sites) {
+        sites.emplace(options, header);
+    }
+    if (!selection) {
+        selection.emplace(options, header);
+    }
+    auto& selector = *sites;
+    auto& samples = *selection;
+    if (source->projects_samples()) {
+        header = samples.output_header(header);
+        samples.use_projected_input();
+    }
     std::cerr << "Selected samples: " << samples.count() << "\n";
     OrderedCommitter committer(
         options, samples.output_header(header), samples.active(),
         output_resources);
     log_stage_time("pipeline setup", pipeline_setup_start);
-    std::cerr << "Scheduler: bounded ordered pipeline (3 batches)\n";
+    std::cerr << (source->uses_blocks()
+                      ? "Scheduler: indexed BCF statistics blocks with ordered commit\n"
+                      : "Scheduler: bounded ordered pipeline (3 batches)\n");
     const auto pipeline_start = std::chrono::steady_clock::now();
-    const PipelineSummary summary = run_ordered_pipeline(
+    PipelineSummary summary = run_ordered_pipeline(
         options, selector, samples, header, *source,
         resources.compute_threads, committer, query_plan);
     log_stage_time("ordered input/compute/commit", pipeline_start);
+    const auto counts = source->selection_counts();
+    summary.total += counts.rejected_positions;
+    if (counts.largest_shard && summary.total) {
+        const auto cv2 = counts.shard_squares * source->planned_shards() /
+                         summary.total / summary.total - 1;
+        std::cerr << "Indexed sample empty shards: " << counts.empty_shards
+                  << "\nIndexed sample largest shard: " << counts.largest_shard
+                  << "\nIndexed sample shard CV: " << std::sqrt(std::max(0.L, cv2)) << '\n';
+    }
+    if (counts.rejected_positions || source->projects_samples()) {
+        std::cerr << "Indexed VCF positions rejected before FORMAT decoding: "
+                  << counts.rejected_positions << '\n'
+                  << "Indexed VCF sample-projected records: "
+                  << counts.projected_samples << '\n';
+    }
+    if (source_options.project_ld_gt) {
+        std::cerr << "LD GT-only projected records: "
+                  << source->projected_gt_records() << '\n';
+    }
     const auto finalization_start =
         std::chrono::steady_clock::now();
     committer.finish();
@@ -7152,8 +7605,15 @@ int main(int argc, char** argv) {
         return 1;
     }
     try {
-        const Options options = parse_options(argc, argv);
-        vcftools_ng::input::enforce_cpu_budget(options.threads);
+        Options options = parse_options(argc, argv);
+        vcftools_ng::input::AutomaticCpu allocation;
+        const auto hints = reader_hints(options);
+        const auto cpus = allocation.allocate(
+            options.threads, options.available.count, options.threads_explicit, hints);
+        if (!options.threads_explicit && !cpus.empty()) {
+            options.threads = static_cast<unsigned>(cpus.size());
+        }
+        vcftools_ng::input::enforce_cpu_budget(options.threads, cpus);
         // vcftools-ng parallelises PCA normalization and covariance itself.
         // Keep vendor BLAS/LAPACK runtimes serial so a BLIS/OpenBLAS/MKL/OpenMP
         // pool cannot silently exceed --threads during the final eigen solve.
@@ -7170,7 +7630,7 @@ int main(int argc, char** argv) {
         validate_log_destination(options);
         try {
             log_run_plan(options);
-            const int result = run(options);
+            const int result = run(options, &allocation);
             if (result == 0) {
                 vcftools_ng::output::commit_all();
             } else {

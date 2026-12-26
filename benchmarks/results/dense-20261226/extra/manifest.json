@@ -1,0 +1,38 @@
+{
+  "server_baseline": "7099d6071d72a8a1ffdb869a24836ddafdf3a3bfa5fdbd20ed24e3c96a863347",
+  "binaries": {
+    "control": "9c4ab02b0873745851a6f5aea4a774ce8374f9f7ffcf34fc15f6d49097f4aded",
+    "dev": "805fa01dcf8be1dab1b35c402535ed304658f1117263b8d32272cc8e251fed03"
+  },
+  "threads": [
+    16,
+    48,
+    128
+  ],
+  "repeats": 3,
+  "formats": [
+    "bcf",
+    "gzvcf"
+  ],
+  "options": [
+    "--geno-r2",
+    "--ld-window",
+    "200",
+    "--ld-window-bp",
+    "1000000000",
+    "--min-r2",
+    "0.99"
+  ],
+  "inputs": "f8c31bdb10bbe0d4ace37e0b133d38a8848b020455236c28efa4af1bc35f0d4f",
+  "oracle_sha256": "d15d43a67e2365bdb1d308cdb61050a93ab71f7b735ca54d749ed469f95de7c5",
+  "reference": "legacy-digest",
+  "runner": "fd58ce681fd1cdf2609e8e144892243070c2e42da67ed926fede9b71bf2c6861",
+  "timing": "2f0007b92c81389c4fd1ee0de50c789190ca8295abfbde03486a4d7364cc5570",
+  "blas": {
+    "BLIS_NUM_THREADS": "1",
+    "OPENBLAS_NUM_THREADS": "1",
+    "OMP_NUM_THREADS": "1",
+    "MKL_NUM_THREADS": "1"
+  },
+  "cache": "pre-read by validation, no cache flush or timed fsync"
+}

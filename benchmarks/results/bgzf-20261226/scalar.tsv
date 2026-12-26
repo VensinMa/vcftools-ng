@@ -1,0 +1,2 @@
+flags	binary	threads	total	kept	bytes	sha256	reference	status
+-U__SSE2__	b10b839b848b20170bedf83a71eceede49d1323a8ba4a7e326930af379a87750	8	230000	118305	1295742307	2448531f4080218635c1994fe769945bc765a4fa11cd72670f4794b98f7a2991	original-cmp	PASS

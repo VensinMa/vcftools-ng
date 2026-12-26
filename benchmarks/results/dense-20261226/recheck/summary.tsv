@@ -1,0 +1,3 @@
+case	threads	repeats	control_s	control_min_s	control_max_s	control_cpu_s	dev_s	dev_min_s	dev_max_s	dev_cpu_s	change_pct	cpu_change_pct
+recheck	48	15	0.159601	0.147114	0.170013	5.345874	0.167483	0.157187	0.177575	5.421214	+4.94	+1.41
+recheck	128	15	0.124196	0.115507	0.145707	6.985876	0.130144	0.125509	0.140552	7.145966	+4.79	+2.29

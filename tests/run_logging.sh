@@ -8,6 +8,7 @@ fi
 
 ng=$1
 repository=$2
+version=$(<"$repository/VERSION")
 fixture="$repository/tests/fixtures/fast-site-stats.vcf"
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
@@ -20,7 +21,7 @@ bcftools_bin=${BCFTOOLS:-bcftools}
 
 assert_standard_log() {
     local log=$1
-    grep -Eq '^vcftools-ng [0-9]+\.[0-9]+\.[0-9]+$' "$log"
+    grep -Fxq "vcftools-ng $version" "$log"
     grep -Fqx 'Log format: vcftools-ng-text-v1' "$log"
     grep -Eq '^Start time: .+[+-][0-9]{2}:[0-9]{2}$' "$log"
     grep -Fq 'Command: ' "$log"
@@ -153,7 +154,7 @@ grep -Fqx 'Index used: yes' "$work/auto-csi.log"
     >"$work/same-path.stdout" 2>"$work/same-path.log"
 grep -Fqx 'Exit status: success' "$work/same-path.log"
 test "$(
-    grep -Ec '^vcftools-ng [0-9]+\.[0-9]+\.[0-9]+$' \
+    grep -Fxc "vcftools-ng $version" \
         "$work/same-path.log"
 )" -eq 1
 

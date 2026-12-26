@@ -3,6 +3,16 @@
 This policy separates fast daily engineering from expensive release
 qualification. It applies to v0.11.4 and every later optimization.
 
+## Current host and two separate checks
+
+Keep the existing decoding, ordered commit and output architecture. Since
+2026-12-26, the development performance reference is the paired measurement on
+Vensin-Server (dual EPYC 7A23). Use the [server baseline](server-baseline.zh-CN.md)
+and `benchmarks/server-baseline.py` to verify or compare an executable. The
+three-format 230k table is a routine performance check. The larger 2.3M
+correctness gate below remains required before release. Archive the old
+workstation timings intact. Never use them as denominators for new results.
+
 ## 1. Lock the oracle once
 
 The development workload is fixed to:
@@ -28,9 +38,9 @@ Original or overwrite a golden.
 
 The initial lock is
 `benchmarks/results/v0114-real-filter-subset/baseline.lock.tsv`. Its three
-actual golden VCFs occupy 34 GB and remain in the adjacent local `golden/`
-directory. Git retains their identities and reproduction evidence, while the
-files themselves remain excluded because of their size.
+actual golden VCFs occupied about 34 GB on the previous host. Git retains
+their identities. See the [recovery checklist](legacy-fixture-recovery.zh-CN.md)
+before enabling the 2.3M gate on another workstation.
 
 ## 2. Daily correctness gate
 
@@ -71,10 +81,14 @@ six standard thread counts pass.
 
 ## 3. Development performance comparison
 
-The locked Original time is the baseline for all later versions. If an oracle
-was originally measured repeatedly and the runs show no material drift, the
-lock stores the median (preferred) or mean and states which statistic was
-used. The current first lock contains one measured Original run per format.
+A golden defines output bytes independently of the host. The 2.3M driver
+retains the historical schema but prints NA for Original time and speedup.
+Compare performance only with the same host, CPU budget, input identity,
+workload, cache policy and output type. Use the recorded server development
+binary as the regression reference and the server build of v0.14.3 for
+historical A/B on that same host. A new host requires a separate series.
+Archive each raw sample and compare three-run medians. Timing differences
+within 5% are ties. This allowance never applies to result bytes.
 
 One candidate repeat is sufficient while tuning. A meaningful optimization
 should improve the affected rows without regressing exactness, one/two-core

@@ -1,0 +1,18 @@
+{
+  "utc": "2026-12-26T11:10:57.117281+00:00",
+  "timed": false,
+  "original": "VCFtools 0.1.17",
+  "jobs": 5,
+  "hashes": {
+    "bgzf": "8d41b969834107334dcea4db2137e47de73707f40c81cf7e51258a80499480e7",
+    "tbi": "81d938eac0540044ef02e585fa6d89366b267adf25069fb0bee705cf8ee86644",
+    "original": "8950bcdc1900e6c86df93c39502d46752ec5bdaa01426b86f56cbe94c14fae15",
+    "matrix": "8dfeb07d3823206a5c3878d9bdf5fd0f70ec70e05d866b34e13c217b223e63ca",
+    "runner": "f8d62b9be6771068734637702cf6ecb3d974e3afe2894f9bf2ffd3c5691e6747",
+    "checker": "259ed82cdc0aa2dd700076ea4faefd71d2e6639fd1442f8fd7ec31bcd7858004",
+    "control": "16323be9779955eaab154ed34b7b962117b0a9f372e5cfcb58294b297b570d2d",
+    "candidate": "fe6d36502194293f0e6fdf0a6f7eb0322ddbc6592eb669c77d0d7a669818d926",
+    "checks": "a91c295700e1096e6b1641de31e7da12c57907a2f7978f64a9a6af1d62393551"
+  },
+  "comparison": "SHA-256 of whole output files, no normalization"
+}

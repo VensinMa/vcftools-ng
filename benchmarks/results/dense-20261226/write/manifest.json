@@ -1,0 +1,58 @@
+{
+  "case": "write",
+  "threads": [
+    8,
+    16,
+    32,
+    48,
+    64,
+    96,
+    128,
+    192
+  ],
+  "repeats": 3,
+  "binaries": {
+    "control": "9c4ab02b0873745851a6f5aea4a774ce8374f9f7ffcf34fc15f6d49097f4aded",
+    "dev": "805fa01dcf8be1dab1b35c402535ed304658f1117263b8d32272cc8e251fed03"
+  },
+  "workload": {
+    "options": [
+      "--min-alleles",
+      "2",
+      "--max-alleles",
+      "2",
+      "--minGQ",
+      "10",
+      "--minQ",
+      "30",
+      "--min-meanDP",
+      "7",
+      "--max-missing",
+      "0.9",
+      "--maf",
+      "0.1",
+      "--recode-vcf-gz",
+      "--recode-INFO-all"
+    ],
+    "inputs": {
+      "vcf": "729345211e2e5455a069a73dc1f8100f91b5dfcba81c0ca2dc3e9cf4303d420e"
+    },
+    "sha256": "6ce6ee0d2631e0a5ae3fccbe70850b13afd9bd8ee62ccc298883b4da2d7d7c91",
+    "original": "2448531f4080218635c1994fe769945bc765a4fa11cd72670f4794b98f7a2991",
+    "total": "230000",
+    "kept": "118305",
+    "bytes": "222083051",
+    "backend": "fast-filter-recode-plain"
+  },
+  "runner": "8d810f2facd46e5c584e020d64339a7f8fae168b1f93da4864663d9d647549d7",
+  "timing": "2f0007b92c81389c4fd1ee0de50c789190ca8295abfbde03486a4d7364cc5570",
+  "blas": {
+    "BLIS_NUM_THREADS": "1",
+    "OPENBLAS_NUM_THREADS": "1",
+    "OMP_NUM_THREADS": "1",
+    "MKL_NUM_THREADS": "1"
+  },
+  "server_baseline": "7099d6071d72a8a1ffdb869a24836ddafdf3a3bfa5fdbd20ed24e3c96a863347",
+  "previous": "662753bb9ce2aea73f61f9e3584051011cb48f193b2ffcb2d339f37c1998679e",
+  "cache": "pre-read by validation, no cache flush or timed fsync"
+}

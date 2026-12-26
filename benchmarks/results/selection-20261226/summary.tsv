@@ -1,0 +1,16 @@
+format	case	threads	rounds	control_median_s	candidate_median_s	speedup	cmp
+gzvcf	position	32	3	40.661565	3.423767	11.8763	PASS
+gzvcf	position	64	3	14.484112	1.928048	7.5123	PASS
+gzvcf	position	128	3	9.799511	1.592446	6.1537	PASS
+gzvcf	samples	32	3	40.796095	4.082896	9.9920	PASS
+gzvcf	samples	64	3	14.609636	2.594551	5.6309	PASS
+gzvcf	samples	128	3	9.773425	3.447932	2.8346	PASS
+gzvcf	hwe	32	3	40.852124	4.070432	10.0363	PASS
+gzvcf	hwe	64	3	14.677727	3.636433	4.0363	PASS
+gzvcf	hwe	128	3	9.423605	3.253961	2.8960	PASS
+vcf	samples	32	3	1.344828	0.583741	2.3038	PASS
+vcf	samples	64	3	0.830126	0.584107	1.4212	PASS
+vcf	samples	128	3	0.905210	0.681842	1.3276	PASS
+vcf	hwe	32	3	1.324920	0.557869	2.3750	PASS
+vcf	hwe	64	3	0.828724	0.639878	1.2951	PASS
+vcf	hwe	128	3	0.827319	0.659377	1.2547	PASS

@@ -102,6 +102,7 @@ cmake \
     -B "${work_directory}/build" \
     -DCMAKE_BUILD_TYPE=Release \
     -DBUILD_TESTING=OFF \
+    -DVCFTOOLS_NG_DEFER_LAPACK=OFF \
     -DCMAKE_INSTALL_PREFIX="${package_root}" \
     -DCMAKE_INSTALL_BINDIR=libexec \
     "-DCMAKE_INSTALL_RPATH=\$ORIGIN/../lib" \

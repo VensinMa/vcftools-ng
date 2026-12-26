@@ -1,5 +1,7 @@
 # 代表性工作负载基准矩阵
 
+> 今后开发采用[双路 EPYC 服务器基线](server-baseline.zh-CN.md)。下文旧工作站性能数据仅供历史追溯。
+
 [English](benchmark-workload-matrix.md)
 
 性能结论只对实际测试的工作负载成立。某个输出、过滤组合、输入格式、

@@ -1,0 +1,40 @@
+{
+  "options": [
+    "--min-alleles",
+    "2",
+    "--max-alleles",
+    "2",
+    "--minGQ",
+    "10",
+    "--minQ",
+    "30",
+    "--min-meanDP",
+    "7",
+    "--max-missing",
+    "0.9",
+    "--maf",
+    "0.49",
+    "--recode-vcf-gz",
+    "--recode-INFO-all"
+  ],
+  "binaries": {
+    "control": "9c4ab02b0873745851a6f5aea4a774ce8374f9f7ffcf34fc15f6d49097f4aded",
+    "dev": "dd00ffc903720f31eea51eb6b42f56d10042c0429746d10c1a4880f7ea8137c6"
+  },
+  "input": "729345211e2e5455a069a73dc1f8100f91b5dfcba81c0ca2dc3e9cf4303d420e",
+  "threads": [
+    16,
+    48,
+    128
+  ],
+  "repeats": 3,
+  "blas": {
+    "BLIS_NUM_THREADS": "1",
+    "OPENBLAS_NUM_THREADS": "1",
+    "OMP_NUM_THREADS": "1",
+    "MKL_NUM_THREADS": "1"
+  },
+  "reference": "cmp first control (raw BGZF)",
+  "runner": "6fee8abafa5eb08fb70b1ad9ebd6309a67cb296a1cca08ba9140d0a8b1aab279",
+  "timing": "2f0007b92c81389c4fd1ee0de50c789190ca8295abfbde03486a4d7364cc5570"
+}

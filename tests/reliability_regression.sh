@@ -28,9 +28,13 @@ bgzf_source="$work/generated-bgzf-source.vcf"
 awk 'BEGIN {
     print "##fileformat=VCFv4.2"
     print "##contig=<ID=chr1,length=50000>"
-    print "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO"
+    print "##FORMAT=<ID=GT,Number=1,Type=String,Description=\"Genotype\">"
+    print "##FORMAT=<ID=DP,Number=1,Type=Integer,Description=\"Depth\">"
+    print "##FORMAT=<ID=GQ,Number=1,Type=Integer,Description=\"Quality\">"
+    print "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS1"
     for (i = 1; i <= 50000; ++i) {
-        print "chr1\t" i "\t.\tA\tG\t30\tPASS\t."
+        gq = (i % 5 == 0 ? 9 : 30)
+        print "chr1\t" i "\t.\tA\tG\t30\tPASS\t.\tGT:DP:GQ\t0/1:12:" gq
     }
 }' >"$bgzf_source"
 "$ng" --vcf "$bgzf_source" --threads 1 --recode \
@@ -422,6 +426,61 @@ for injection in \
     test ! -e "$prefix.recode.vcf.gz"
 done
 test -z "$(find "$work" -name '*.vcftools-ng.tmp.*' -print -quit)"
+
+# Plain VCF to BGZF only, with the seven W11 filters. Every fifth site
+# loses its only call to minGQ and fails the call-rate filter. Check that
+# the compressed bytes are independent of input shards and pool sizes.
+bgzf_args=(--vcf "$bgzf_source" --min-alleles 2 --max-alleles 2
+           --minGQ 10 --minQ 30 --min-meanDP 7 --max-missing 0.9 --maf 0.1
+           --recode-vcf-gz --recode-INFO-all)
+awk '/^#/ || $2 % 5 != 0' "$bgzf_source" >"$work/filtered-expected.vcf"
+timeout 15s "$ng" "${bgzf_args[@]}" --threads 1 --out "$work/filtered-serial" \
+    >"$work/filtered-serial.stdout" 2>"$work/filtered-serial.stderr"
+reference="$work/filtered-serial.recode.vcf.gz"
+gzip -dc "$reference" | cmp "$work/filtered-expected.vcf" -
+for threads in 8 32; do
+    prefix="$work/filtered-t$threads"
+    VCFTOOLS_NG_TEST_AVAILABLE_THREADS="$threads" \
+    VCFTOOLS_NG_TEST_PLAIN_SHARD_BYTES=16384 \
+        timeout 15s "$ng" "${bgzf_args[@]}" --threads "$threads" --out "$prefix" \
+        >"$prefix.stdout" 2>"$prefix.stderr"
+    grep -Fxq "Effective threads: $threads" "$prefix.stderr"
+    grep -Fxq 'Selected backend: fast-filter-recode-plain' "$prefix.stderr"
+    shards=$(awk '/^Planned input shards:/ {print $4}' "$prefix.stderr")
+    (( shards > 2 * threads ))
+    cmp "$reference" "$prefix.recode.vcf.gz"
+    test ! -e "$prefix.recode.vcf"
+done
+
+# With no retained records, compress just the short header and EOF. Even
+# a 32-CPU plan must avoid launching a second compression worker.
+VCFTOOLS_NG_TEST_AVAILABLE_THREADS=32 VCFTOOLS_NG_TEST_FAIL_THREAD_START=bgzf \
+    timeout 15s "$ng" "${bgzf_args[@]}" --threads 32 --minQ 99999 \
+    --out "$work/header-only" 2>"$work/header-only.stderr"
+grep -Fxq 'Output compression threads: 1' "$work/header-only.stderr"
+grep -Fxq 'Kept sites: 0' "$work/header-only.stderr"
+gzip -dc "$work/header-only.recode.vcf.gz" >"$work/header-only.vcf"
+grep '^#' "$work/filtered-expected.vcf" | cmp - "$work/header-only.vcf"
+
+# Fail during active submission, after the first compression window fills.
+# Both failures must unblock the input workers and preserve the old file.
+for injection in \
+    VCFTOOLS_NG_TEST_FAIL_COMPRESSOR_AFTER_JOBS=18 \
+    VCFTOOLS_NG_TEST_FAIL_WRITER_AFTER_BLOCKS=7; do
+    prefix="$work/filtered-${injection%%=*}"
+    cp "$bgzf_fixture" "$prefix.recode.vcf.gz"
+    status=0
+    timeout 15s env "$injection" VCFTOOLS_NG_TEST_AVAILABLE_THREADS=8 \
+        VCFTOOLS_NG_TEST_PLAIN_SHARD_BYTES=16384 \
+        "$ng" "${bgzf_args[@]}" --threads 8 --out "$prefix" \
+        >"$prefix.stdout" 2>"$prefix.stderr" || status=$?
+    test "$status" -eq 1
+    grep -Fxq 'Effective threads: 8' "$prefix.stderr"
+    grep -Eq 'Injected BGZF (compressor|writer) failure' "$prefix.stderr"
+    grep -Fxq 'Exit status: failed' "$prefix.stderr"
+    cmp "$bgzf_fixture" "$prefix.recode.vcf.gz"
+    test -z "$(find "$work" -name "${prefix##*/}.*.vcftools-ng.*" -print -quit)"
+done
 
 # A record larger than both the plain reader block and the historical 8 MiB
 # compressed batch target must remain one record. The final input line

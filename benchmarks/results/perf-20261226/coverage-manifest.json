@@ -1,0 +1,213 @@
+{
+  "binary": "52c910bade8b6f3109226f0c63df0bdee8f4ac63fa266bed2146e4fbcd181a46",
+  "input": "729345211e2e5455a069a73dc1f8100f91b5dfcba81c0ca2dc3e9cf4303d420e",
+  "synthetic": "dbf49b37f9fbc842104ad216612920534a15f2faf6ae87b924cf46804286d224",
+  "original": "1eeea7b144f934b12effc6b3e66061378b0dc5871b92fc7b2036b17c6c4ee007",
+  "blas": {
+    "BLIS_NUM_THREADS": "1",
+    "OPENBLAS_NUM_THREADS": "1",
+    "OMP_NUM_THREADS": "1",
+    "MKL_NUM_THREADS": "1"
+  },
+  "extra_lock": "2848ff21acef483f41f56239888232daa96f8c5e617fbd84bceb488abdeab4f3",
+  "selectors_lock": "a2e0f5fdb48f59b53acb351130baeae1d612bbf21a964ea3dfc8da1e126f11ee",
+  "historical_outputs_lock": "fcbf5e6adb5299114ef51b4602b75c7bb8d26ada74d74381204731d51f704495",
+  "pca_samples": "c2e52125ff4ee610a1a904822732be024a7684c99e47828453a68c9fabda372b",
+  "server_baseline": "7099d6071d72a8a1ffdb869a24836ddafdf3a3bfa5fdbd20ed24e3c96a863347",
+  "options": {
+    "W02_seven_filter_counts": [
+      "--min-alleles",
+      "2",
+      "--max-alleles",
+      "2",
+      "--minGQ",
+      "10",
+      "--minQ",
+      "30",
+      "--min-meanDP",
+      "7",
+      "--max-missing",
+      "0.9",
+      "--maf",
+      "0.1",
+      "--counts"
+    ],
+    "W06_keep_50pct_recode": [
+      "--min-alleles",
+      "2",
+      "--max-alleles",
+      "2",
+      "--minGQ",
+      "10",
+      "--minQ",
+      "30",
+      "--min-meanDP",
+      "7",
+      "--max-missing",
+      "0.9",
+      "--maf",
+      "0.1",
+      "--keep",
+      "$FIXTURES/keep-50pct.samples.txt",
+      "--recode-vcf",
+      "--recode-INFO-all"
+    ],
+    "W02_ten_filter_counts": [
+      "--min-alleles",
+      "2",
+      "--max-alleles",
+      "2",
+      "--minGQ",
+      "10",
+      "--minQ",
+      "30",
+      "--min-meanDP",
+      "7",
+      "--max-missing",
+      "0.9",
+      "--maf",
+      "0.1",
+      "--minDP",
+      "5",
+      "--maxDP",
+      "30",
+      "--mac",
+      "2",
+      "--counts"
+    ],
+    "W03_positions_1pct_shuffled": [
+      "--positions",
+      "$FIXTURES/positions-1pct.shuffled.txt",
+      "--counts"
+    ],
+    "W03_positions_1pct_sorted": [
+      "--positions",
+      "$FIXTURES/positions-1pct.sorted.txt",
+      "--counts"
+    ],
+    "W03_positions_50pct_shuffled": [
+      "--positions",
+      "$FIXTURES/positions-50pct.shuffled.txt",
+      "--counts"
+    ],
+    "W03_positions_50pct_sorted": [
+      "--positions",
+      "$FIXTURES/positions-50pct.sorted.txt",
+      "--counts"
+    ],
+    "W04_exclude_1pct_duplicates_absent": [
+      "--exclude-positions",
+      "$FIXTURES/exclude-1pct.duplicates-and-absent.txt",
+      "--counts"
+    ],
+    "W04_exclude_50pct_duplicates_absent": [
+      "--exclude-positions",
+      "$FIXTURES/exclude-50pct.duplicates-and-absent.txt",
+      "--counts"
+    ],
+    "W05_keep_100pct_counts": [
+      "--keep",
+      "$FIXTURES/keep-100pct.samples.txt",
+      "--counts"
+    ],
+    "W05_keep_25pct_counts": [
+      "--keep",
+      "$FIXTURES/keep-25pct.samples.txt",
+      "--counts"
+    ],
+    "W05_keep_50pct_counts": [
+      "--keep",
+      "$FIXTURES/keep-50pct.samples.txt",
+      "--counts"
+    ],
+    "W07_window_pi_nonoverlap": [
+      "--window-pi",
+      "100000",
+      "--window-pi-step",
+      "100000"
+    ],
+    "W07_window_pi_overlap": [
+      "--window-pi",
+      "100000",
+      "--window-pi-step",
+      "10000"
+    ],
+    "W08_tajima_100kb": [
+      "--TajimaD",
+      "100000"
+    ],
+    "W09_site_fst_large_pair": [
+      "--weir-fst-pop",
+      "$FIXTURES/pop-large-wild-166.txt",
+      "--weir-fst-pop",
+      "$FIXTURES/pop-large-cultivated-243.txt"
+    ],
+    "W09_site_fst_small_pair": [
+      "--weir-fst-pop",
+      "$FIXTURES/pop-small-ancient-12.txt",
+      "--weir-fst-pop",
+      "$FIXTURES/pop-small-asiaticus-13.txt"
+    ],
+    "W10_window_fst_biallelic": [
+      "--min-alleles",
+      "2",
+      "--max-alleles",
+      "2",
+      "--weir-fst-pop",
+      "$FIXTURES/pop-large-wild-166.txt",
+      "--weir-fst-pop",
+      "$FIXTURES/pop-large-cultivated-243.txt",
+      "--fst-window-size",
+      "100000",
+      "--fst-window-step",
+      "10000"
+    ],
+    "W12_multiallelic_smoke": [
+      "--min-alleles",
+      "3",
+      "--counts"
+    ],
+    "W13_genotype_ld": [
+      "--geno-r2",
+      "--ld-window",
+      "200",
+      "--ld-window-bp",
+      "1000000000",
+      "--min-r2",
+      "0.99"
+    ],
+    "W14_pca_64": [
+      "--keep",
+      "$BENCH/fixtures/v0132-pca-keep-64.txt",
+      "--max-missing",
+      "1",
+      "--pca"
+    ],
+    "W11_bgzf_output": [
+      "--min-alleles",
+      "2",
+      "--max-alleles",
+      "2",
+      "--minGQ",
+      "10",
+      "--minQ",
+      "30",
+      "--min-meanDP",
+      "7",
+      "--max-missing",
+      "0.9",
+      "--maf",
+      "0.1",
+      "--recode-vcf-gz",
+      "--recode-INFO-all"
+    ]
+  },
+  "threads": [
+    8,
+    16,
+    128
+  ],
+  "repeats": 1,
+  "runner": "3109e42aff01940f1db6f56219eba6040ccb352f463e3fd65892bc41c4957a3a",
+  "timing": "2f0007b92c81389c4fd1ee0de50c789190ca8295abfbde03486a4d7364cc5570"
+}

@@ -1,0 +1,4 @@
+case	threads	repeats	control_s	control_min_s	control_max_s	control_cpu_s	dev_s	dev_min_s	dev_max_s	dev_cpu_s	change_pct	cpu_change_pct
+selective	16	3	0.363207	0.360766	0.373501	4.564412	0.348149	0.343246	0.358951	4.606790	-4.15	+0.93
+selective	48	3	0.150385	0.148875	0.153235	5.225563	0.200075	0.196172	0.207671	4.707875	+33.04	-9.91
+selective	128	3	0.164522	0.156692	0.181395	7.754315	0.220295	0.210901	0.220885	4.895321	+33.90	-36.87

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cstddef>
 #include <limits>
 
 namespace vcftools_ng::resources {
@@ -15,10 +16,29 @@ struct FusedBgzfRecodePlan {
     // shares the caller between reading, committing, and ordered output.
     unsigned stream_thread_budget = 1;
     unsigned compression_threads = 0;
+    unsigned blocks_per_worker = 2;
+    bool grow_on_demand = false;
     // Background coordinators.  The calling thread is the coordinator for
     // multi-thread plans but is not an additional thread at total_threads=1.
     unsigned coordinator_threads = 0;
 };
+
+// Called by the sole producer before adding the next block. Count only
+// work still queued for deflate, not blocks waiting for ordered output.
+// Let the first few blocks run in parallel. Amortize later thread creation
+// over sustained input, and never grow the pool for the final EOF marker.
+inline bool grow_bgzf_pool(std::size_t workers, std::size_t limit,
+                           std::size_t submitted, std::size_t pending,
+                           bool eof) noexcept {
+    if (workers >= limit) {
+        return false;
+    }
+    if (workers == 0) {
+        return true;
+    }
+    return !eof && (workers < 4 ||
+                    (workers - 4 < submitted / 16 && pending >= workers / 2));
+}
 
 struct GenericOutputPlan {
     unsigned total_threads = 1;
@@ -38,7 +58,7 @@ inline unsigned integer_sqrt(unsigned value) noexcept {
 }
 
 inline FusedBgzfRecodePlan plan_fused_bgzf_recode(
-    unsigned requested_threads) noexcept {
+    unsigned requested_threads, bool plain_to_bgzf_only = false) noexcept {
     const unsigned total_threads = std::max(1u, requested_threads);
     if (total_threads == 1) {
         return FusedBgzfRecodePlan{
@@ -51,21 +71,30 @@ inline FusedBgzfRecodePlan plan_fused_bgzf_recode(
         };
     }
 
-    // Indexed input workers frequently block on storage while BGZF output
-    // workers block on ordered handoff. Keeping both pools independently
-    // ready, under the process-wide N-CPU affinity enforced by main(), avoids
-    // leaving cores idle without allowing the workflow to consume more than
-    // N CPU cores. A 4-32 CPU real-data sweep selected approximately
-    // 2*sqrt(N) compression workers; this grows conservatively on large hosts.
-    const unsigned compression_threads =
-        std::min(total_threads,
-                 std::max(1u, 2u * integer_sqrt(total_threads)));
+    // The input and compression pools share the N-CPU affinity enforced
+    // by main(). Keep input parallelism when few sites pass the filters.
+    // For a plain VCF feeding just BGZF, give deflate more workers and
+    // queue depth to absorb differences in block compression times.
+    const bool expand = plain_to_bgzf_only && total_threads > 4;
+    unsigned compression_threads;
+    if (expand) {
+        compression_threads = total_threads <= 32
+            ? total_threads
+            : std::min(64u, 32u + (total_threads - 32u) / 2u);
+    } else {
+        // Indexed, compressed-input and joint workloads retain the
+        // original allocation.
+        compression_threads = std::min(
+            total_threads, std::max(1u, 2u * integer_sqrt(total_threads)));
+    }
     return FusedBgzfRecodePlan{
         .total_threads = total_threads,
         .input_threads = total_threads,
         .input_worker_threads = total_threads,
         .stream_thread_budget = total_threads,
         .compression_threads = compression_threads,
+        .blocks_per_worker = expand ? 4u : 2u,
+        .grow_on_demand = expand,
         .coordinator_threads = 1,
     };
 }
@@ -83,6 +112,7 @@ inline bool valid(const FusedBgzfRecodePlan& plan) noexcept {
     }
     return plan.input_worker_threads == plan.total_threads &&
            plan.input_threads == plan.total_threads &&
+           plan.blocks_per_worker > 0 &&
            plan.stream_thread_budget == plan.total_threads &&
            plan.compression_threads > 0 &&
            plan.compression_threads <= plan.total_threads &&

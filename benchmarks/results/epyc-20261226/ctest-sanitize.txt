@@ -1,0 +1,14 @@
+    Start 1: resource_budget
+1/5 Test #1: resource_budget ..................   Passed    0.26 sec
+    Start 2: help_output
+2/5 Test #2: help_output ......................   Passed    0.34 sec
+    Start 3: run_logging
+3/5 Test #3: run_logging ......................   Passed    0.90 sec
+    Start 4: indexed_contig_end
+4/5 Test #4: indexed_contig_end ...............   Passed    0.61 sec
+    Start 5: reliability_regression
+5/5 Test #5: reliability_regression ...........   Passed    9.56 sec
+
+100% tests passed, 0 tests failed out of 5
+
+Total Test time (real) =  11.67 sec

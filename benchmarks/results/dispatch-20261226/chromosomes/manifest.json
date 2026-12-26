@@ -1,0 +1,20 @@
+{
+  "utc": "2026-12-26T12:41:16.390416+00:00",
+  "inputs": {
+    "bgzf": "24d9dceeb6cf174c5112523cdc1488c55f92f8f5a484c89ac2f61807384313b4",
+    "tbi": "f2dd96154a2f75f1c8bd49acc005036785ea03d8ab1d373e2c0a655f89bff371"
+  },
+  "original": "8950bcdc1900e6c86df93c39502d46752ec5bdaa01426b86f56cbe94c14fae15",
+  "bcftools": "0e2b5799f00f63faac417147756792a035e54f1542bb3d28f0d6f2f8ad23b48c",
+  "checker": "959e34077f712b13285f203a899a3e88323c88cc5ff65d2afcdd66f6e76708ff",
+  "records": {
+    "chr1": 820100,
+    "chr3": 463227
+  },
+  "extraction": "bcftools view --no-version -r CHR -Ov",
+  "reference": "VCFtools 0.1.17 --vcf",
+  "extracted_sha256": {
+    "chr1": "f1165f019416596447d86c3774390ca3068c47556a7e1b6c4d4067ee4990d442",
+    "chr3": "314900c6e87850e455d0d2562a8afdf375f7ee3cc04a757d62ade266c7e07dc0"
+  }
+}

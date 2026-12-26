@@ -7,6 +7,9 @@ if [[ $# -ne 1 ]]; then
 fi
 
 ng=$1
+repository=$(cd "$(dirname "$0")/.." && pwd)
+version=$(<"$repository/VERSION")
+test "$("$ng" --version)" = "vcftools-ng $version"
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 
@@ -32,9 +35,12 @@ sed $'s/\033\\[[0-9;]*m//g' \
     "$work/color.txt" >"$work/color-stripped.txt"
 cmp "$work/short.txt" "$work/color-stripped.txt"
 
-grep -Eq '^vcftools-ng [0-9]+\.[0-9]+\.[0-9]+$' "$work/short.txt"
+grep -Fxq "vcftools-ng $version" "$work/short.txt"
 grep -Fq 'Usage: vcftools-ng INPUT [FILTERS] OUTPUT [OPTIONS]' \
     "$work/short.txt"
+
+grep -Fq 'without reducing explicit budgets' "$work/short.txt"
+grep -Fq 'No extra launcher or memory binding' "$work/short.txt"
 
 for heading in \
     'QUICK EXAMPLES:' \

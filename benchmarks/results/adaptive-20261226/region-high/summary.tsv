@@ -1,0 +1,6 @@
+case	threads	repeats	control_input_threads	control_compute_threads	control_compression_threads	control_shards	control_s	control_min_s	control_max_s	control_cpu_s	control_setup_s	control_pipeline_s	control_finalize_s	dev_input_threads	dev_compute_threads	dev_compression_threads	dev_shards	dev_s	dev_min_s	dev_max_s	dev_cpu_s	dev_setup_s	dev_pipeline_s	dev_finalize_s	change_pct	cpu_change_pct	trend
+region	48	5	36	10	0	79	0.549201	0.537005	0.568866	8.283045	0.037	0.426	0.038	36	10	0	157	0.373463	0.363337	0.408900	8.539962	0.037	0.257	0.038	-32.00	+3.10	faster
+region	64	5	49	13	0	79	0.596402	0.577536	0.608214	8.777833	0.044	0.454	0.031	49	13	0	157	0.426198	0.401520	0.470714	8.694491	0.044	0.290	0.031	-28.54	-0.95	faster
+region	96	5	75	19	0	116	0.622930	0.613718	0.656166	10.800634	0.059	0.464	0.025	56	15	0	157	0.425979	0.417368	0.467940	9.046009	0.048	0.286	0.025	-31.62	-16.25	faster
+region	128	5	100	26	0	155	0.657486	0.626940	0.670390	12.925799	0.074	0.460	0.025	56	15	0	157	0.486943	0.399767	0.509407	9.714146	0.047	0.340	0.026	-25.94	-24.85	faster
+region	192	5	152	38	0	236	0.694674	0.653110	0.721847	13.536347	0.142	0.423	0.024	56	15	0	157	0.473096	0.440436	0.514880	9.891864	0.049	0.335	0.025	-31.90	-26.92	faster

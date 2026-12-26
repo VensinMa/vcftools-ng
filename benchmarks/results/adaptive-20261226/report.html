@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>vcftools-ng · 单任务性能与并发吞吐量</title>
+<style>
+:root{--paper:#fff;--bg:#f4f6f7;--ink:#172734;--quiet:#506376;--line:#dce3e7;--light:#f6f8fa;--ref:#674da3;--dev:#007563;--slow:#ac441d;--active:#e4f4ef;--focus:#2075c0}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--paper:#18232c;--bg:#101a22;--ink:#edf4f8;--quiet:#b1c2ce;--line:#334852;--light:#1c2a33;--ref:#bca7ff;--dev:#61dbc0;--slow:#ffab7f;--active:#203e3e;--focus:#86c6fd}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 system-ui,"Noto Sans CJK SC","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1130px,94%);margin:auto;padding:23px 0}
+h1,h2,p{margin:0}h1{font-size:clamp(22px,3vw,30px);letter-spacing:-.03em}h2{font-size:17px}
+a{color:var(--dev);text-underline-offset:3px}
+header,.toolbar,.line,.legend,.duo,.tools,.sectionhead{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header,.toolbar,.duo,.sectionhead{justify-content:space-between}
+header{border-bottom:1px solid var(--line);padding-bottom:14px}.toolbar{padding:14px 0}
+.brand{font-weight:700;color:var(--dev);font-size:15px;letter-spacing:.04em}
+.meta,small,footer,.notes,#hint,.legend,.tools{color:var(--quiet);font-size:13px}
+button,input,select{font:inherit;color:inherit;cursor:pointer;accent-color:var(--dev)}
+button,select{border:0;background:none}button:hover{color:var(--dev)}
+button,select,.panel{border-radius:7px}
+button,select{padding:7px 13px}select{background:var(--paper);border:1px solid var(--line)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--focus);outline-offset:1px}
+button[aria-pressed=true]{color:var(--paper);background:var(--ink);font-weight:650}
+.segment{display:flex;gap:3px;flex-wrap:wrap;padding:3px;border-radius:9px;background:var(--line)}
+#scenes{gap:4px}
+#scenes button[aria-pressed=true]{background:var(--active);color:var(--dev);box-shadow:inset 0 0 0 1px var(--dev)}
+.panel{background:var(--paper);border:1px solid var(--line);overflow:hidden}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 269px}
+.plot{min-width:0;padding:17px 20px 10px}
+#hint{margin:4px 0 14px}
+.legend{gap:13px;font-size:12px}
+.legend span{display:inline-flex;gap:5px;align-items:center}
+.marker{display:inline-block;width:22px;border-top:2px dashed var(--ref)}
+.marker.new{border-top:3px solid var(--dev)}
+#chart{display:block;width:100%;height:307px;cursor:crosshair;touch-action:pan-y}
+#chart text{font-size:12px;fill:var(--quiet)}
+#chart .value{font-size:11px;font-weight:650}
+.notes{font-size:12px}
+aside{border-left:1px solid var(--line);padding:17px 18px;background:var(--light)}
+#point{font-size:19px}#range{width:100%;margin:13px 0 12px}
+#primary{font-weight:700;color:var(--dev);font-size:31px;line-height:1.25}
+#primary small{font-weight:500;margin-left:6px}
+.reading,.pairs{padding:12px 0;border-top:1px solid var(--line)}
+.pairs{padding-bottom:0}
+.duo{font-size:13px;gap:3px;margin:5px 0}.duo span{color:var(--quiet)}
+#best{border-top:1px solid var(--line);font-size:13px;padding:11px 20px}
+#best strong,.gain{color:var(--dev)}.loss{color:var(--slow)}
+.tablebox{margin-top:14px}.sectionhead{padding:12px 18px}
+.scroll{overflow:auto}table{border-collapse:collapse;white-space:nowrap;width:100%;font-size:13px;text-align:right}
+th,td{padding:6px 13px;border-top:1px solid var(--line)}
+th{color:var(--quiet);font-size:12px;background:var(--light);font-weight:550}
+td button{padding:0 4px;font-weight:650;text-decoration:underline;text-underline-offset:3px}
+tr[aria-current=true]{background:var(--active)}td:first-child{border-left:3px solid transparent}
+tr[aria-current=true] td:first-child{border-left-color:var(--dev)}
+tbody tr:hover{background:var(--light);cursor:pointer}
+footer{font-size:12px;line-height:1.8;margin:13px 0}
+[hidden]{display:none!important}
+@media(max-width:870px){
+ .grid{grid-template-columns:minmax(0,1fr)}
+ aside{border-left:0;border-top:1px solid var(--line);display:grid;grid-template-columns:1fr 1fr;gap:12px}
+ .pairs{padding:0;border:0}
+ .reading{padding-bottom:0}
+}
+@media(max-width:550px){
+ main{padding-top:12px}header{gap:12px}button,select{padding:8px 9px}
+ .tools{width:100%;justify-content:space-between}.plot,aside{padding:13px}
+ aside{display:block}.pairs{border-top:1px solid var(--line);padding-top:8px;margin-top:10px}
+ .toolbar{gap:8px}#scenes{font-size:13px}
+ #chart{height:276px}.sectionhead{padding:11px}
+ #best{padding:10px 13px}
+}
+@media(pointer:coarse){button,select{min-height:42px}input[type=range]{height:26px}}
+</style>
+</head>
+<body><main>
+<header><div><div class="brand">vcftools-ng</div><h1>单任务性能与并发吞吐量</h1>
+<p class="meta">双路 AMD EPYC 7A23 · 96 核 / 192 线程 · 412 样本</p></div>
+<div class="segment" id="mode" role="group" aria-label="运行方式"><button data-mode="single">单任务</button><button data-mode="batch">多任务并发</button></div></header>
+<nav class="toolbar" aria-label="图表选项"><div id="scenes" class="line" role="group" aria-label="负载"></div>
+<div class="tools"><label id="budgetBox" hidden>总预算 <select id="budget"><option value="96">96 线程</option><option value="192">192 线程</option></select></label>
+<label>指标 <select id="metric"></select></label></div></nav>
+<section class="panel" aria-label="实测曲线"><div class="grid">
+<div class="plot"><h2 id="title"></h2><p id="hint"></p>
+<div class="toolbar" style="padding:0"><small id="axis"></small>
+<div class="legend"><span><i class="marker"></i>上版 <code id="oldid"></code></span>
+<span><i class="marker new"></i>本版 <code id="newid"></code></span></div></div>
+<svg id="chart" role="img" aria-labelledby="title axis"></svg>
+<p class="notes" id="explain"></p></div>
+<aside><div><div class="duo"><strong id="point"></strong><small id="n"></small></div>
+<input id="range" aria-label="选择实测档位" type="range" min="0" step="1">
+<div class="reading"><small id="readLabel"></small><div id="primary"></div>
+<div id="reference"></div></div></div><div class="pairs" id="details"></div></aside></div>
+<div id="best"></div></section>
+<section class="panel tablebox"><div class="sectionhead"><h2>各档中位数</h2><small id="links"></small></div>
+<div class="scroll"><table><thead id="columns"></thead><tbody id="rows"></tbody></table></div></section>
+<footer><p id="timing"></p>
+<p>变化率按本版中位数相对上版计算。CPU 时间为用户态与内核态之和。两版交替运行，校验不计时。<a href="README.zh-CN.md">完整报告与验收记录</a></p></footer>
+</main>
+<script>
+"use strict";
+const {data,ids}={"data":{"region":[{"t":2,"n":3,"x":2,"control":{"wall":6.933952,"cpu":7.485435,"lo":6.902452,"hi":6.984062,"inputs":"1","compression":"0","shards":"20","pipeline":5.426},"dev":{"wall":7.03201,"cpu":7.479656,"lo":6.951303,"hi":7.035725,"inputs":"1","compression":"0","shards":"20","pipeline":5.512},"change":{"wall":1.41,"cpu":-0.08}},{"t":4,"n":3,"x":4,"control":{"wall":6.007512,"cpu":7.519225,"lo":5.978723,"hi":6.03115,"inputs":"1","compression":"0","shards":"20","pipeline":5.482},"dev":{"wall":5.947426,"cpu":7.407122,"lo":5.935985,"hi":6.086228,"inputs":"1","compression":"0","shards":"20","pipeline":5.42},"change":{"wall":-1.0,"cpu":-1.49}},{"t":8,"n":3,"x":8,"control":{"wall":1.709373,"cpu":7.671129,"lo":1.701667,"hi":1.710975,"inputs":"4","compression":"0","shards":"20","pipeline":1.449},"dev":{"wall":1.693247,"cpu":7.560998,"lo":1.681856,"hi":1.697268,"inputs":"4","compression":"0","shards":"20","pipeline":1.433},"change":{"wall":-0.94,"cpu":-1.44}},{"t":16,"n":3,"x":16,"control":{"wall":0.836929,"cpu":7.886829,"lo":0.834224,"hi":0.842965,"inputs":"11","compression":"0","shards":"27","pipeline":0.672},"dev":{"wall":0.827523,"cpu":7.812147,"lo":0.82613,"hi":0.827991,"inputs":"11","compression":"0","shards":"27","pipeline":0.66},"change":{"wall":-1.12,"cpu":-0.95}},{"t":32,"n":3,"x":32,"control":{"wall":0.577451,"cpu":7.947186,"lo":0.561,"hi":0.609968,"inputs":"24","compression":"0","shards":"59","pipeline":0.448},"dev":{"wall":0.456578,"cpu":8.231043,"lo":0.452277,"hi":0.459726,"inputs":"24","compression":"0","shards":"157","pipeline":0.333},"change":{"wall":-20.93,"cpu":3.57}},{"t":48,"n":5,"x":48,"control":{"wall":0.549201,"cpu":8.283045,"lo":0.537005,"hi":0.568866,"inputs":"36","compression":"0","shards":"79","pipeline":0.426},"dev":{"wall":0.373463,"cpu":8.539962,"lo":0.363337,"hi":0.4089,"inputs":"36","compression":"0","shards":"157","pipeline":0.257},"change":{"wall":-32.0,"cpu":3.1}},{"t":64,"n":5,"x":64,"control":{"wall":0.596402,"cpu":8.777833,"lo":0.577536,"hi":0.608214,"inputs":"49","compression":"0","shards":"79","pipeline":0.454},"dev":{"wall":0.426198,"cpu":8.694491,"lo":0.40152,"hi":0.470714,"inputs":"49","compression":"0","shards":"157","pipeline":0.29},"change":{"wall":-28.54,"cpu":-0.95}},{"t":96,"n":5,"x":96,"control":{"wall":0.62293,"cpu":10.800634,"lo":0.613718,"hi":0.656166,"inputs":"75","compression":"0","shards":"116","pipeline":0.464},"dev":{"wall":0.425979,"cpu":9.046009,"lo":0.417368,"hi":0.46794,"inputs":"56","compression":"0","shards":"157","pipeline":0.286},"change":{"wall":-31.62,"cpu":-16.25}},{"t":128,"n":5,"x":128,"control":{"wall":0.657486,"cpu":12.925799,"lo":0.62694,"hi":0.67039,"inputs":"100","compression":"0","shards":"155","pipeline":0.46},"dev":{"wall":0.486943,"cpu":9.714146,"lo":0.399767,"hi":0.509407,"inputs":"56","compression":"0","shards":"157","pipeline":0.34},"change":{"wall":-25.94,"cpu":-24.85}},{"t":192,"n":5,"x":192,"control":{"wall":0.694674,"cpu":13.536347,"lo":0.65311,"hi":0.721847,"inputs":"152","compression":"0","shards":"236","pipeline":0.423},"dev":{"wall":0.473096,"cpu":9.891864,"lo":0.440436,"hi":0.51488,"inputs":"56","compression":"0","shards":"157","pipeline":0.335},"change":{"wall":-31.9,"cpu":-26.92}}],"write":[{"t":8,"n":3,"x":8,"control":{"wall":6.361483,"cpu":49.179052,"lo":6.348869,"hi":6.413563,"inputs":"8","compression":"8","shards":"76","pipeline":6.322},"dev":{"wall":6.345303,"cpu":49.053008,"lo":6.32867,"hi":6.348887,"inputs":"8","compression":"8","shards":"76","pipeline":6.307},"change":{"wall":-0.25,"cpu":-0.26}},{"t":16,"n":3,"x":16,"control":{"wall":3.15325,"cpu":49.129692,"lo":3.140172,"hi":3.171493,"inputs":"16","compression":"16","shards":"151","pipeline":3.141},"dev":{"wall":3.154038,"cpu":49.123359,"lo":3.150432,"hi":3.155056,"inputs":"16","compression":"16","shards":"151","pipeline":3.141},"change":{"wall":0.02,"cpu":-0.01}},{"t":32,"n":3,"x":32,"control":{"wall":1.626866,"cpu":49.432434,"lo":1.613593,"hi":1.644503,"inputs":"32","compression":"32","shards":"301","pipeline":1.61},"dev":{"wall":1.619319,"cpu":49.354575,"lo":1.611343,"hi":1.632734,"inputs":"32","compression":"32","shards":"301","pipeline":1.604},"change":{"wall":-0.46,"cpu":-0.16}},{"t":48,"n":5,"x":48,"control":{"wall":1.227747,"cpu":50.302028,"lo":1.195945,"hi":1.248358,"inputs":"48","compression":"40","shards":"451","pipeline":1.204},"dev":{"wall":1.224039,"cpu":50.121012,"lo":1.219093,"hi":1.243088,"inputs":"48","compression":"40","shards":"451","pipeline":1.204},"change":{"wall":-0.3,"cpu":-0.36}},{"t":64,"n":5,"x":64,"control":{"wall":1.096409,"cpu":50.604853,"lo":1.091041,"hi":1.155572,"inputs":"64","compression":"48","shards":"601","pipeline":1.072},"dev":{"wall":1.064951,"cpu":50.214618,"lo":1.028911,"hi":1.07537,"inputs":"64","compression":"48","shards":"601","pipeline":1.044},"change":{"wall":-2.87,"cpu":-0.77}},{"t":96,"n":5,"x":96,"control":{"wall":0.961473,"cpu":50.985751,"lo":0.910701,"hi":1.019517,"inputs":"96","compression":"64","shards":"902","pipeline":0.935},"dev":{"wall":0.876022,"cpu":50.698667,"lo":0.849991,"hi":0.90776,"inputs":"96","compression":"64","shards":"902","pipeline":0.852},"change":{"wall":-8.89,"cpu":-0.56}},{"t":128,"n":5,"x":128,"control":{"wall":0.988506,"cpu":58.628375,"lo":0.954382,"hi":2.249362,"inputs":"128","compression":"64","shards":"1202","pipeline":0.962},"dev":{"wall":0.927628,"cpu":54.915623,"lo":0.875304,"hi":0.936318,"inputs":"128","compression":"64","shards":"1202","pipeline":0.902},"change":{"wall":-6.16,"cpu":-6.33}},{"t":192,"n":5,"x":192,"control":{"wall":0.929983,"cpu":56.135041,"lo":0.916711,"hi":0.987888,"inputs":"192","compression":"64","shards":"1803","pipeline":0.898},"dev":{"wall":0.954812,"cpu":52.512976,"lo":0.898291,"hi":1.074001,"inputs":"192","compression":"64","shards":"1803","pipeline":0.927},"change":{"wall":2.67,"cpu":-6.45}}],"selective":[{"t":16,"n":15,"x":16,"control":{"wall":0.350875,"cpu":4.688582,"lo":0.337775,"hi":0.387041,"inputs":"16","compression":"16","shards":"151","pipeline":0.34},"dev":{"wall":0.345663,"cpu":4.625482,"lo":0.327859,"hi":0.374176,"inputs":"16","compression":"16","shards":"151","pipeline":0.336},"change":{"wall":-1.49,"cpu":-1.35}},{"t":48,"n":15,"x":48,"control":{"wall":0.167064,"cpu":5.404836,"lo":0.161055,"hi":0.182358,"inputs":"48","compression":"40","shards":"451","pipeline":0.153},"dev":{"wall":0.156497,"cpu":5.296475,"lo":0.150518,"hi":0.164748,"inputs":"48","compression":"16–20","shards":"451","pipeline":0.145},"change":{"wall":-6.33,"cpu":-2.0}},{"t":128,"n":15,"x":128,"control":{"wall":0.132314,"cpu":7.189727,"lo":0.126669,"hi":0.139064,"inputs":"128","compression":"64","shards":"1202","pipeline":0.112},"dev":{"wall":0.120309,"cpu":7.130097,"lo":0.11457,"hi":0.133154,"inputs":"128","compression":"19–20","shards":"1202","pipeline":0.103},"change":{"wall":-9.07,"cpu":-0.83}},{"t":192,"n":15,"x":192,"control":{"wall":0.132531,"cpu":7.637473,"lo":0.120386,"hi":0.139833,"inputs":"192","compression":"64","shards":"1803","pipeline":0.11},"dev":{"wall":0.127978,"cpu":7.35205,"lo":0.118059,"hi":0.135245,"inputs":"192","compression":"20","shards":"1803","pipeline":0.108},"change":{"wall":-3.44,"cpu":-3.74}}],"recheck":[{"t":16,"n":15,"x":16,"control":{"wall":0.350779,"cpu":4.641961,"lo":0.338972,"hi":0.357263,"inputs":"16","compression":"16","shards":"151","pipeline":0.34},"dev":{"wall":0.34432,"cpu":4.618627,"lo":0.329485,"hi":0.362449,"inputs":"16","compression":"15–16","shards":"151","pipeline":0.334},"change":{"wall":-1.84,"cpu":-0.5}},{"t":48,"n":15,"x":48,"control":{"wall":0.169308,"cpu":5.408026,"lo":0.160495,"hi":0.175292,"inputs":"48","compression":"40","shards":"451","pipeline":0.154},"dev":{"wall":0.157982,"cpu":5.282829,"lo":0.152359,"hi":0.172836,"inputs":"48","compression":"18–20","shards":"451","pipeline":0.145},"change":{"wall":-6.69,"cpu":-2.32}},{"t":128,"n":15,"x":128,"control":{"wall":0.13345,"cpu":7.084159,"lo":0.128214,"hi":0.160902,"inputs":"128","compression":"64","shards":"1202","pipeline":0.111},"dev":{"wall":0.126058,"cpu":7.09997,"lo":0.116886,"hi":0.139145,"inputs":"128","compression":"18–20","shards":"1202","pipeline":0.107},"change":{"wall":-5.54,"cpu":0.22}},{"t":192,"n":15,"x":192,"control":{"wall":0.134537,"cpu":7.579264,"lo":0.126437,"hi":0.139886,"inputs":"192","compression":"64","shards":"1803","pipeline":0.112},"dev":{"wall":0.131603,"cpu":7.312945,"lo":0.121838,"hi":0.137611,"inputs":"192","compression":"20","shards":"1803","pipeline":0.107},"change":{"wall":-2.18,"cpu":-3.51}}],"write-recheck":[{"t":96,"n":9,"x":96,"control":{"wall":0.979789,"cpu":51.010503,"lo":0.873036,"hi":1.061225,"inputs":"96","compression":"64","shards":"902","pipeline":0.954},"dev":{"wall":0.869757,"cpu":50.692047,"lo":0.843373,"hi":0.942008,"inputs":"96","compression":"64","shards":"902","pipeline":0.844},"change":{"wall":-11.23,"cpu":-0.62}},{"t":128,"n":9,"x":128,"control":{"wall":0.970303,"cpu":56.926744,"lo":0.941651,"hi":1.029355,"inputs":"128","compression":"64","shards":"1202","pipeline":0.943},"dev":{"wall":0.9165,"cpu":54.466149,"lo":0.908836,"hi":0.993908,"inputs":"128","compression":"64","shards":"1202","pipeline":0.89},"change":{"wall":-5.54,"cpu":-4.32}},{"t":192,"n":9,"x":192,"control":{"wall":0.92952,"cpu":56.953716,"lo":0.913374,"hi":0.980391,"inputs":"192","compression":"64","shards":"1803","pipeline":0.898},"dev":{"wall":0.907139,"cpu":52.395667,"lo":0.869862,"hi":1.00895,"inputs":"192","compression":"64","shards":"1803","pipeline":0.88},"change":{"wall":-2.41,"cpu":-8.0}}],"region-96":[{"t":96,"n":3,"x":1,"control":{"wall":0.604508,"cpu":10.702881,"lo":0.60407,"hi":0.624432,"rate":1.654238},"dev":{"wall":0.483183,"cpu":9.135752,"lo":0.432088,"hi":0.486842,"rate":2.069609},"change":{"wall":-20.07,"cpu":-14.64,"rate":25.11}},{"t":48,"n":3,"x":2,"control":{"wall":0.559634,"cpu":16.527758,"lo":0.556357,"hi":0.56502,"rate":3.573761},"dev":{"wall":0.400427,"cpu":17.005614,"lo":0.379055,"hi":0.400704,"rate":4.994669},"change":{"wall":-28.45,"cpu":2.89,"rate":39.76}},{"t":24,"n":3,"x":4,"control":{"wall":0.658876,"cpu":32.414618,"lo":0.636,"hi":0.659069,"rate":6.070947},"dev":{"wall":0.621813,"cpu":32.157228,"lo":0.611839,"hi":0.62287,"rate":6.432798},"change":{"wall":-5.63,"cpu":-0.79,"rate":5.96}},{"t":12,"n":3,"x":8,"control":{"wall":1.128036,"cpu":63.851756,"lo":1.114335,"hi":1.134484,"rate":7.091973},"dev":{"wall":1.115773,"cpu":63.576966,"lo":1.103755,"hi":1.191853,"rate":7.16992},"change":{"wall":-1.09,"cpu":-0.43,"rate":1.1}}],"region-192":[{"t":192,"n":3,"x":1,"control":{"wall":0.675825,"cpu":13.130037,"lo":0.664998,"hi":0.687942,"rate":1.479674},"dev":{"wall":0.472905,"cpu":9.912201,"lo":0.446247,"hi":0.498072,"rate":2.11459},"change":{"wall":-30.03,"cpu":-24.51,"rate":42.91}},{"t":96,"n":3,"x":2,"control":{"wall":0.588208,"cpu":24.611757,"lo":0.566408,"hi":0.602541,"rate":3.400155},"dev":{"wall":0.417851,"cpu":21.259137,"lo":0.401585,"hi":0.431439,"rate":4.786397},"change":{"wall":-28.96,"cpu":-13.62,"rate":40.77}},{"t":48,"n":3,"x":4,"control":{"wall":0.655051,"cpu":46.368711,"lo":0.643833,"hi":0.658641,"rate":6.10639},"dev":{"wall":0.535934,"cpu":51.973967,"lo":0.531024,"hi":0.552336,"rate":7.463612},"change":{"wall":-18.18,"cpu":12.09,"rate":22.23}},{"t":24,"n":3,"x":8,"control":{"wall":0.95408,"cpu":95.900995,"lo":0.935527,"hi":0.961895,"rate":8.385043},"dev":{"wall":0.955685,"cpu":95.63231,"lo":0.946682,"hi":1.032844,"rate":8.370962},"change":{"wall":0.17,"cpu":-0.28,"rate":-0.17}}],"write-96":[{"t":96,"n":3,"x":1,"control":{"wall":0.876991,"cpu":50.966908,"lo":0.86574,"hi":0.918237,"rate":1.140263},"dev":{"wall":0.875895,"cpu":50.822582,"lo":0.869082,"hi":0.902482,"rate":1.141689},"change":{"wall":-0.12,"cpu":-0.28,"rate":0.13}},{"t":48,"n":3,"x":2,"control":{"wall":1.262717,"cpu":101.740808,"lo":1.229653,"hi":1.27201,"rate":1.583886},"dev":{"wall":1.265796,"cpu":101.399293,"lo":1.228972,"hi":1.268338,"rate":1.580033},"change":{"wall":0.24,"cpu":-0.34,"rate":-0.24}},{"t":24,"n":3,"x":4,"control":{"wall":2.261271,"cpu":205.709348,"lo":2.249418,"hi":2.27658,"rate":1.768916},"dev":{"wall":2.238492,"cpu":205.074054,"lo":2.233559,"hi":2.238655,"rate":1.786917},"change":{"wall":-1.01,"cpu":-0.31,"rate":1.02}},{"t":12,"n":3,"x":8,"control":{"wall":4.63097,"cpu":411.177656,"lo":4.571864,"hi":5.132125,"rate":1.7275},"dev":{"wall":4.57286,"cpu":410.308493,"lo":4.538851,"hi":4.588208,"rate":1.749452},"change":{"wall":-1.25,"cpu":-0.21,"rate":1.27}}],"write-192":[{"t":192,"n":3,"x":1,"control":{"wall":0.929153,"cpu":56.706388,"lo":0.8853,"hi":0.94018,"rate":1.076249},"dev":{"wall":0.893709,"cpu":52.484942,"lo":0.892349,"hi":0.972425,"rate":1.118932},"change":{"wall":-3.81,"cpu":-7.44,"rate":3.97}},{"t":96,"n":3,"x":2,"control":{"wall":0.977792,"cpu":128.415486,"lo":0.970092,"hi":0.988232,"rate":2.045426},"dev":{"wall":0.976733,"cpu":126.718129,"lo":0.971718,"hi":0.992313,"rate":2.047643},"change":{"wall":-0.11,"cpu":-1.32,"rate":0.11}},{"t":48,"n":3,"x":4,"control":{"wall":1.645181,"cpu":271.050851,"lo":1.633319,"hi":1.654511,"rate":2.431343},"dev":{"wall":1.621163,"cpu":270.262211,"lo":1.607178,"hi":1.628755,"rate":2.467364},"change":{"wall":-1.46,"cpu":-0.29,"rate":1.48}},{"t":24,"n":3,"x":8,"control":{"wall":3.092138,"cpu":551.20768,"lo":3.076478,"hi":3.113687,"rate":2.587207},"dev":{"wall":3.048675,"cpu":551.339721,"lo":3.019386,"hi":3.053392,"rate":2.62409},"change":{"wall":-1.41,"cpu":0.02,"rate":1.43}}],"mixed-96":[{"t":48,"n":3,"x":2,"control":{"wall":1.227916,"cpu":58.657648,"lo":1.221379,"hi":1.231756,"rate":1.628776},"dev":{"wall":1.228233,"cpu":58.837477,"lo":1.209566,"hi":1.233381,"rate":1.628355},"change":{"wall":0.03,"cpu":0.31,"rate":-0.03}},{"t":24,"n":3,"x":4,"control":{"wall":2.13009,"cpu":115.778316,"lo":2.123418,"hi":2.139578,"rate":1.877855},"dev":{"wall":2.143418,"cpu":115.691262,"lo":2.127777,"hi":2.145593,"rate":1.866179},"change":{"wall":0.63,"cpu":-0.08,"rate":-0.62}},{"t":12,"n":3,"x":8,"control":{"wall":4.289603,"cpu":231.049177,"lo":4.261567,"hi":4.346989,"rate":1.864975},"dev":{"wall":4.298622,"cpu":231.09808,"lo":4.246884,"hi":4.315956,"rate":1.861062},"change":{"wall":0.21,"cpu":0.02,"rate":-0.21}}],"mixed-192":[{"t":96,"n":3,"x":2,"control":{"wall":0.954397,"cpu":75.982159,"lo":0.951935,"hi":0.960472,"rate":2.095564},"dev":{"wall":0.955398,"cpu":73.656883,"lo":0.945217,"hi":0.965579,"rate":2.093367},"change":{"wall":0.1,"cpu":-3.06,"rate":-0.1}},{"t":48,"n":3,"x":4,"control":{"wall":1.490403,"cpu":150.469415,"lo":1.472197,"hi":1.494533,"rate":2.683838},"dev":{"wall":1.467004,"cpu":151.116875,"lo":1.466306,"hi":1.489198,"rate":2.726646},"change":{"wall":-1.57,"cpu":0.43,"rate":1.6}},{"t":24,"n":3,"x":8,"control":{"wall":2.743033,"cpu":304.797821,"lo":2.72252,"hi":2.782861,"rate":2.916479},"dev":{"wall":2.73298,"cpu":303.044966,"lo":2.714318,"hi":2.737192,"rate":2.927208},"change":{"wall":-0.37,"cpu":-0.58,"rate":0.37}}]},"ids":["805fa01d","f91fda0b"]};
+const $=id=>document.getElementById(id);
+const sceneLabels={'write-recheck':'常规写出复测',region:'区间 LD',write:'七项过滤写出',selective:'少量写出',recheck:'少量写出复测',mixed:'混合任务'};
+const titles={'write-recheck':'七项过滤后写出 BGZF · 高线程复测',region:'真实区间的基因型 LD',write:'七项过滤后写出 BGZF',selective:'提高等位基因频率阈值',recheck:'提高等位基因频率阈值 · 独立复测',mixed:'区间 LD 与过滤写出各占一半'};
+const hints={region:'查询 chr1 的 1,000,001–10,000,000 bp，区间内有 154,001 条记录。',write:'普通 VCF 共 230,000 条，保留 118,305 条，压缩后写出 222,083,051 字节。',selective:'最低等位基因频率从 0.1 提高至 0.49，保留 1,606 条。两批各测 15 轮，分别统计。',mixed:'每批同时运行等量的真实区间 LD 和七项过滤写出，按完成的任务数计算吞吐量。'};
+const units={wall:'秒',cpu:'秒',rate:'任务/秒'};
+let batch=false, scene='region', metric='wall', points=[], index=0, left=0, dx=1;
+const label=k=>({wall:batch?'批次耗时':'耗时',cpu:'CPU 时间',rate:'吞吐量'})[k];
+const fmt=v=>v.toFixed(3), pct=v=>(v>0?'+':'')+v.toFixed(2)+'%';
+const better=(v,k)=>k==='rate'?v>0:v<0;
+const tone=(v,k)=>v===0?'':better(v,k)?'gain':'loss';
+const change=(p,k)=>'<b class="'+tone(p.change[k],k)+'">'+pct(p.change[k])+'</b>';
+const pointName=p=>batch?p.x+' 个任务':p.t+' 线程';
+function pair(k,v){return '<div class="duo"><span>'+k+'</span><b>'+v+'</b></div>'}
+function pressed(button,active){button.setAttribute('aria-pressed',String(active))}
+function renderPlot(){
+ const svg=$('chart'), w=svg.clientWidth,h=svg.clientHeight;
+ if(!w)return;
+ const count=points.length,pad=Math.min(56,(w-50)/count/2),right=w-pad-6;
+ left=40+pad;
+ dx=(right-left)/Math.max(count-1,1);
+ const x=i=>count===1?w/2:left+i*dx;
+ const top=18,base=h-121,zero=h-56;
+ const max=Math.max(...points.flatMap(p=>[p.dev[metric],p.control[metric]]));
+ const power=10**Math.floor(Math.log10(max/4)),step=power*[1,2,2.5,5,10].find(v=>v*power>=max/4);
+ const ticks=Math.ceil(max/step), y=v=>base-(base-top)*v/(ticks*step);
+ const mag=Math.ceil(Math.max(1,...points.map(p=>Math.abs(p.change[metric]))));
+ let parts=[];
+ function line(x1,y1,x2,y2,color='line',extra=''){parts.push('<line x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'" stroke="var(--'+color+')" '+extra+'/>')}
+ function text(a,b,s,anchor='middle',extra=''){parts.push('<text x="'+a+'" y="'+b+'" text-anchor="'+anchor+'" '+extra+'>'+s+'</text>')}
+ for(let i=0;i<=ticks;i++){
+   const v=step*i;
+   line(39,y(v),w-4,y(v)); text(32,y(v)+4,Number(v.toPrecision(4)),'end');
+ }
+ const highlight=x(index);
+ line(highlight,top-4,highlight,base,'quiet','stroke-dasharray="3 4"');
+ for(const [v,color] of [['control','ref'],['dev','dev']]){
+   parts.push('<polyline stroke="var(--'+color+')" stroke-width="2.4" '+(v==='control'?'stroke-dasharray="6 4"':'')+' fill="none" points="'+points.map((p,i)=>x(i)+','+y(p[v][metric])).join(' ')+'"/>');
+   points.forEach((p,i)=>{
+     const a=x(i),b=y(p[v][metric]),r=i===index?6:4;
+     parts.push(v==='control'?'<rect x="'+(a-r)+'" y="'+(b-r)+'" width="'+2*r+'" height="'+2*r+'" stroke="var(--ref)" stroke-width="2" fill="var(--paper)"/>':
+          '<circle cx="'+a+'" cy="'+b+'" r="'+r+'" fill="var(--dev)" stroke="var(--paper)" stroke-width="1.3"/>');
+   });
+ }
+ text(39,base+23,'本版相对上版的变化','start');
+ text(32,zero+4,'0%','end');line(39,zero,w-4,zero,'quiet');
+ if(dx<=48){text(32,zero-20,'+'+mag+'%','end');text(32,zero+28,'−'+mag+'%','end')}
+ points.forEach((p,i)=>{
+   const delta=p.change[metric],a=x(i),bar=Math.min(26,dx*.47),b=zero-delta/mag*24;
+   const color=better(delta,metric)?'dev':'slow';
+   parts.push('<rect x="'+(a-bar/2)+'" y="'+Math.min(b,zero)+'" width="'+bar+'" height="'+Math.abs(zero-b)+'" fill="var(--'+color+')"/>');
+   if(dx>48)text(a,b+(delta>=0?-5:13),(delta>0?'+':'')+delta.toFixed(Math.abs(delta)<.1?2:1)+'%','middle','class="value" style="fill:var(--'+color+')"');
+   if(dx>=25||i%2===0||i===index)text(a,h-3,p.x,'middle',i===index?'style="fill:var(--ink);font-weight:750"':'');
+ });
+ svg.innerHTML=parts.join('');
+}
+function select(i){
+ index=i;
+ const p=points[i],d=p.dev,c=p.control;
+ $('range').value=i;$('range').setAttribute('aria-valuetext',pointName(p));
+ $('point').textContent=pointName(p);$('n').textContent='每版 '+p.n+' 轮';
+ $('readLabel').textContent='本版'+label(metric)+'中位数';
+ $('primary').innerHTML=fmt(d[metric])+'<small>'+units[metric]+'</small>';
+ $('reference').innerHTML=pair('上版 '+fmt(c[metric]),change(p,metric));
+ let html='';
+ const span=v=>fmt(v.lo)+' – '+fmt(v.hi);
+ if(batch)html+=pair('每个任务',p.t+' 线程');
+ html+=pair('上版耗时范围',span(c))+pair('本版耗时范围',span(d));
+ if(!batch)html+=pair('输入线程',c.inputs+' → '+d.inputs)+
+      (scene==='region'?pair('索引分片',c.shards+' → '+d.shards):pair('压缩线程',c.compression+' → '+d.compression))
+      +pair('流水线用时',fmt(c.pipeline)+' → '+fmt(d.pipeline));
+ html+=pair('CPU 时间',fmt(c.cpu)+' → '+fmt(d.cpu))+'<small>时间单位为秒，范围为最小至最大值。</small>';
+ $('details').innerHTML=html;
+ [...$('rows').rows].forEach((tr,j)=>tr.setAttribute('aria-current',String(i===j)));
+ renderPlot();
+}
+function show(){
+ const budget=$('budget').value;
+ points=data[batch?scene+'-'+budget:scene];
+ metric=$('metric').value;
+ document.querySelectorAll('[data-key]').forEach(el=>pressed(el,el.dataset.key===scene));
+ $('title').textContent=titles[scene]+(batch?' · 总预算 '+budget+' 线程':'');
+ $('hint').textContent=hints[scene==='recheck'?'selective':scene==='write-recheck'?'write':scene];
+ $('axis').textContent=label(metric)+'（'+units[metric]+'） · '+(metric==='rate'?'越高越好':'越低越好');
+ $('range').max=points.length-1;
+ $('explain').textContent='横轴为'+(batch?'并发任务数':'线程数')+'，按实测档位等距排列。移动指针或选择表格行查看详情。';
+ $('timing').textContent=batch?'每批任务使用互不重叠的 CPU 集合。96 线程每核使用一个逻辑 CPU，192 线程使用同核双线程。批次从统一放行开始计时，到最后一个进程退出为止。':
+  (scene==='region'||scene==='write'?'低于 48 线程每版 3 轮，从 48 线程起每版 5 轮。':'')+'耗时从进程启动计至退出，包含文件写出。线程数为可用预算，阶段线程数按工作负载分配。';
+ const refs=batch?['concurrent']:scene==='region'||scene==='write'?[scene+'-low',scene+'-high']:[scene];
+ $('links').innerHTML=refs.map(k=>'<a href="'+k+'/summary.tsv">'+k+' 表</a>').join(' · ');
+ const cols=batch?['任务','每任务线程','轮数','上版任务/秒','本版任务/秒','吞吐变化','批次秒数（上版 → 本版）','CPU 时间变化']:
+ ['线程','轮数','上版耗时 (s)','本版耗时 (s)','耗时变化','CPU 秒数（上版 → 本版）','CPU 时间变化',scene==='region'?'索引分片':'压缩线程'];
+ $('columns').innerHTML='<tr>'+cols.map(c=>'<th scope="col">'+c+'</th>').join('')+'</tr>';
+ $('rows').innerHTML=points.map((p,i)=>{
+   const c=p.control,d=p.dev;
+   const cells=batch?[p.t,p.n,fmt(c.rate),fmt(d.rate),change(p,'rate'),fmt(c.wall)+' → '+fmt(d.wall),change(p,'cpu')]:
+   [p.n,fmt(c.wall),fmt(d.wall),change(p,'wall'),fmt(c.cpu)+' → '+fmt(d.cpu),change(p,'cpu'),scene==='region'?c.shards+' → '+d.shards:c.compression+' → '+d.compression];
+   return '<tr data-i="'+i+'"><td><button aria-label="'+pointName(p)+'">'+p.x+'</button></td>'+cells.map(v=>'<td>'+v+'</td>').join('')+'</tr>';
+ }).join('');
+ const k=batch?'rate':'wall';
+ const best=points.reduce((a,b)=>better(b.dev[k]-a.dev[k],k)?b:a);
+ $('best').innerHTML='本版实测'+(batch?'最高吞吐量':'最短耗时')+'为 <strong>'+fmt(best.dev[k])+' '+units[k]+'</strong>，对应 '+pointName(best)+
+    (batch?' × '+best.t+' 线程':'')+'。该档上版为 '+fmt(best.control[k])+' '+units[k]+'，变化 '+change(best,k)+'。';
+ select(points.indexOf(best));
+}
+function mode(useBatch){
+ batch=useBatch;
+ if(batch&&['selective','recheck','write-recheck'].includes(scene)||!batch&&scene==='mixed')scene='region';
+ document.querySelectorAll('[data-mode]').forEach(b=>pressed(b,b.dataset.mode===(batch?'batch':'single')));
+ $('budgetBox').hidden=!batch;
+ $('metric').innerHTML=(batch?['rate','wall','cpu']:['wall','cpu']).map(k=>'<option value="'+k+'">'+label(k)+'</option>').join('');
+ $('scenes').innerHTML=(batch?['region','write','mixed']:['region','write','write-recheck','selective','recheck']).map(k=>'<button data-key="'+k+'">'+sceneLabels[k]+'</button>').join('');
+ show();
+}
+$('oldid').textContent=ids[0]||'';$('newid').textContent=ids[1]||'';
+$('mode').onclick=e=>{if(e.target.dataset.mode)mode(e.target.dataset.mode==='batch')};
+$('scenes').onclick=e=>{if(e.target.dataset.key){scene=e.target.dataset.key;show()}};
+$('budget').onchange=show;
+$('metric').onchange=()=>{const saved=index;show();select(saved)};
+$('range').oninput=e=>select(+e.target.value);
+$('rows').onclick=e=>{const tr=e.target.closest('tr');if(tr)select(+tr.dataset.i)};
+function pointAt(e){
+ const i=Math.max(0,Math.min(points.length-1,Math.round((e.clientX-$('chart').getBoundingClientRect().left-left)/dx)));
+ if(index!==i)select(i);
+}
+$('chart').onpointermove=e=>{if(e.pointerType==='mouse')pointAt(e)};
+$('chart').onclick=pointAt;
+mode(false);
+new ResizeObserver(renderPlot).observe($('chart'));
+</script>
+</body></html>

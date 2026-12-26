@@ -1,0 +1,957 @@
+{
+  "cases": [
+    "region",
+    "write",
+    "mixed"
+  ],
+  "budgets": [
+    96,
+    192
+  ],
+  "jobs": [
+    1,
+    2,
+    4,
+    8
+  ],
+  "repeats": 3,
+  "timeout": 600,
+  "cores": [
+    {
+      "node": 0,
+      "socket": 0,
+      "core": 0,
+      "cpus": [
+        0,
+        96
+      ]
+    },
+    {
+      "node": 0,
+      "socket": 0,
+      "core": 1,
+      "cpus": [
+        1,
+        97
+      ]
+    },
+    {
+      "node": 0,
+      "socket": 0,
+      "core": 2,
+      "cpus": [
+        2,
+        98
+      ]
+    },
+    {
+      "node": 0,
+      "socket": 0,
+      "core": 3,
+      "cpus": [
+        3,
+        99
+      ]
+    },
+    {
+      "node": 0,
+      "socket": 0,
+      "core": 4,
+      "cpus": [
+        4,
+        100
+      ]
+    },
+    {
+      "node": 0,
+      "socket": 0,
+      "core": 5,
+      "cpus": [
+        5,
+        101
+      ]
+    },
+    {
+      "node": 0,
+      "socket": 0,
+      "core": 6,
+      "cpus": [
+        6,
+        102
+      ]
+    },
+    {
+      "node": 0,
+      "socket": 0,
+      "core": 7,
+      "cpus": [
+        7,
+        103
+      ]
+    },
+    {
+      "node": 0,
+      "socket": 0,
+      "core": 8,
+      "cpus": [
+        8,
+        104
+      ]
+    },
+    {
+      "node": 0,
+      "socket": 0,
+      "core": 9,
+      "cpus": [
+        9,
+        105
+      ]
+    },
+    {
+      "node": 0,
+      "socket": 0,
+      "core": 10,
+      "cpus": [
+        10,
+        106
+      ]
+    },
+    {
+      "node": 0,
+      "socket": 0,
+      "core": 11,
+      "cpus": [
+        11,
+        107
+      ]
+    },
+    {
+      "node": 0,
+      "socket": 0,
+      "core": 12,
+      "cpus": [
+        12,
+        108
+      ]
+    },
+    {
+      "node": 0,
+      "socket": 0,
+      "core": 13,
+      "cpus": [
+        13,
+        109
+      ]
+    },
+    {
+      "node": 0,
+      "socket": 0,
+      "core": 14,
+      "cpus": [
+        14,
+        110
+      ]
+    },
+    {
+      "node": 0,
+      "socket": 0,
+      "core": 15,
+      "cpus": [
+        15,
+        111
+      ]
+    },
+    {
+      "node": 0,
+      "socket": 0,
+      "core": 16,
+      "cpus": [
+        16,
+        112
+      ]
+    },
+    {
+      "node": 0,
+      "socket": 0,
+      "core": 17,
+      "cpus": [
+        17,
+        113
+      ]
+    },
+    {
+      "node": 0,
+      "socket": 0,
+      "core": 18,
+      "cpus": [
+        18,
+        114
+      ]
+    },
+    {
+      "node": 0,
+      "socket": 0,
+      "core": 19,
+      "cpus": [
+        19,
+        115
+      ]
+    },
+    {
+      "node": 0,
+      "socket": 0,
+      "core": 20,
+      "cpus": [
+        20,
+        116
+      ]
+    },
+    {
+      "node": 0,
+      "socket": 0,
+      "core": 21,
+      "cpus": [
+        21,
+        117
+      ]
+    },
+    {
+      "node": 0,
+      "socket": 0,
+      "core": 22,
+      "cpus": [
+        22,
+        118
+      ]
+    },
+    {
+      "node": 0,
+      "socket": 0,
+      "core": 23,
+      "cpus": [
+        23,
+        119
+      ]
+    },
+    {
+      "node": 0,
+      "socket": 0,
+      "core": 24,
+      "cpus": [
+        24,
+        120
+      ]
+    },
+    {
+      "node": 0,
+      "socket": 0,
+      "core": 25,
+      "cpus": [
+        25,
+        121
+      ]
+    },
+    {
+      "node": 0,
+      "socket": 0,
+      "core": 26,
+      "cpus": [
+        26,
+        122
+      ]
+    },
+    {
+      "node": 0,
+      "socket": 0,
+      "core": 27,
+      "cpus": [
+        27,
+        123
+      ]
+    },
+    {
+      "node": 0,
+      "socket": 0,
+      "core": 28,
+      "cpus": [
+        28,
+        124
+      ]
+    },
+    {
+      "node": 0,
+      "socket": 0,
+      "core": 29,
+      "cpus": [
+        29,
+        125
+      ]
+    },
+    {
+      "node": 0,
+      "socket": 0,
+      "core": 30,
+      "cpus": [
+        30,
+        126
+      ]
+    },
+    {
+      "node": 0,
+      "socket": 0,
+      "core": 31,
+      "cpus": [
+        31,
+        127
+      ]
+    },
+    {
+      "node": 0,
+      "socket": 0,
+      "core": 32,
+      "cpus": [
+        32,
+        128
+      ]
+    },
+    {
+      "node": 0,
+      "socket": 0,
+      "core": 33,
+      "cpus": [
+        33,
+        129
+      ]
+    },
+    {
+      "node": 0,
+      "socket": 0,
+      "core": 34,
+      "cpus": [
+        34,
+        130
+      ]
+    },
+    {
+      "node": 0,
+      "socket": 0,
+      "core": 35,
+      "cpus": [
+        35,
+        131
+      ]
+    },
+    {
+      "node": 0,
+      "socket": 0,
+      "core": 36,
+      "cpus": [
+        36,
+        132
+      ]
+    },
+    {
+      "node": 0,
+      "socket": 0,
+      "core": 37,
+      "cpus": [
+        37,
+        133
+      ]
+    },
+    {
+      "node": 0,
+      "socket": 0,
+      "core": 38,
+      "cpus": [
+        38,
+        134
+      ]
+    },
+    {
+      "node": 0,
+      "socket": 0,
+      "core": 39,
+      "cpus": [
+        39,
+        135
+      ]
+    },
+    {
+      "node": 0,
+      "socket": 0,
+      "core": 40,
+      "cpus": [
+        40,
+        136
+      ]
+    },
+    {
+      "node": 0,
+      "socket": 0,
+      "core": 41,
+      "cpus": [
+        41,
+        137
+      ]
+    },
+    {
+      "node": 0,
+      "socket": 0,
+      "core": 42,
+      "cpus": [
+        42,
+        138
+      ]
+    },
+    {
+      "node": 0,
+      "socket": 0,
+      "core": 43,
+      "cpus": [
+        43,
+        139
+      ]
+    },
+    {
+      "node": 0,
+      "socket": 0,
+      "core": 44,
+      "cpus": [
+        44,
+        140
+      ]
+    },
+    {
+      "node": 0,
+      "socket": 0,
+      "core": 45,
+      "cpus": [
+        45,
+        141
+      ]
+    },
+    {
+      "node": 0,
+      "socket": 0,
+      "core": 46,
+      "cpus": [
+        46,
+        142
+      ]
+    },
+    {
+      "node": 0,
+      "socket": 0,
+      "core": 47,
+      "cpus": [
+        47,
+        143
+      ]
+    },
+    {
+      "node": 1,
+      "socket": 1,
+      "core": 48,
+      "cpus": [
+        48,
+        144
+      ]
+    },
+    {
+      "node": 1,
+      "socket": 1,
+      "core": 49,
+      "cpus": [
+        49,
+        145
+      ]
+    },
+    {
+      "node": 1,
+      "socket": 1,
+      "core": 50,
+      "cpus": [
+        50,
+        146
+      ]
+    },
+    {
+      "node": 1,
+      "socket": 1,
+      "core": 51,
+      "cpus": [
+        51,
+        147
+      ]
+    },
+    {
+      "node": 1,
+      "socket": 1,
+      "core": 52,
+      "cpus": [
+        52,
+        148
+      ]
+    },
+    {
+      "node": 1,
+      "socket": 1,
+      "core": 53,
+      "cpus": [
+        53,
+        149
+      ]
+    },
+    {
+      "node": 1,
+      "socket": 1,
+      "core": 54,
+      "cpus": [
+        54,
+        150
+      ]
+    },
+    {
+      "node": 1,
+      "socket": 1,
+      "core": 55,
+      "cpus": [
+        55,
+        151
+      ]
+    },
+    {
+      "node": 1,
+      "socket": 1,
+      "core": 56,
+      "cpus": [
+        56,
+        152
+      ]
+    },
+    {
+      "node": 1,
+      "socket": 1,
+      "core": 57,
+      "cpus": [
+        57,
+        153
+      ]
+    },
+    {
+      "node": 1,
+      "socket": 1,
+      "core": 58,
+      "cpus": [
+        58,
+        154
+      ]
+    },
+    {
+      "node": 1,
+      "socket": 1,
+      "core": 59,
+      "cpus": [
+        59,
+        155
+      ]
+    },
+    {
+      "node": 1,
+      "socket": 1,
+      "core": 60,
+      "cpus": [
+        60,
+        156
+      ]
+    },
+    {
+      "node": 1,
+      "socket": 1,
+      "core": 61,
+      "cpus": [
+        61,
+        157
+      ]
+    },
+    {
+      "node": 1,
+      "socket": 1,
+      "core": 62,
+      "cpus": [
+        62,
+        158
+      ]
+    },
+    {
+      "node": 1,
+      "socket": 1,
+      "core": 63,
+      "cpus": [
+        63,
+        159
+      ]
+    },
+    {
+      "node": 1,
+      "socket": 1,
+      "core": 64,
+      "cpus": [
+        64,
+        160
+      ]
+    },
+    {
+      "node": 1,
+      "socket": 1,
+      "core": 65,
+      "cpus": [
+        65,
+        161
+      ]
+    },
+    {
+      "node": 1,
+      "socket": 1,
+      "core": 66,
+      "cpus": [
+        66,
+        162
+      ]
+    },
+    {
+      "node": 1,
+      "socket": 1,
+      "core": 67,
+      "cpus": [
+        67,
+        163
+      ]
+    },
+    {
+      "node": 1,
+      "socket": 1,
+      "core": 68,
+      "cpus": [
+        68,
+        164
+      ]
+    },
+    {
+      "node": 1,
+      "socket": 1,
+      "core": 69,
+      "cpus": [
+        69,
+        165
+      ]
+    },
+    {
+      "node": 1,
+      "socket": 1,
+      "core": 70,
+      "cpus": [
+        70,
+        166
+      ]
+    },
+    {
+      "node": 1,
+      "socket": 1,
+      "core": 71,
+      "cpus": [
+        71,
+        167
+      ]
+    },
+    {
+      "node": 1,
+      "socket": 1,
+      "core": 72,
+      "cpus": [
+        72,
+        168
+      ]
+    },
+    {
+      "node": 1,
+      "socket": 1,
+      "core": 73,
+      "cpus": [
+        73,
+        169
+      ]
+    },
+    {
+      "node": 1,
+      "socket": 1,
+      "core": 74,
+      "cpus": [
+        74,
+        170
+      ]
+    },
+    {
+      "node": 1,
+      "socket": 1,
+      "core": 75,
+      "cpus": [
+        75,
+        171
+      ]
+    },
+    {
+      "node": 1,
+      "socket": 1,
+      "core": 76,
+      "cpus": [
+        76,
+        172
+      ]
+    },
+    {
+      "node": 1,
+      "socket": 1,
+      "core": 77,
+      "cpus": [
+        77,
+        173
+      ]
+    },
+    {
+      "node": 1,
+      "socket": 1,
+      "core": 78,
+      "cpus": [
+        78,
+        174
+      ]
+    },
+    {
+      "node": 1,
+      "socket": 1,
+      "core": 79,
+      "cpus": [
+        79,
+        175
+      ]
+    },
+    {
+      "node": 1,
+      "socket": 1,
+      "core": 80,
+      "cpus": [
+        80,
+        176
+      ]
+    },
+    {
+      "node": 1,
+      "socket": 1,
+      "core": 81,
+      "cpus": [
+        81,
+        177
+      ]
+    },
+    {
+      "node": 1,
+      "socket": 1,
+      "core": 82,
+      "cpus": [
+        82,
+        178
+      ]
+    },
+    {
+      "node": 1,
+      "socket": 1,
+      "core": 83,
+      "cpus": [
+        83,
+        179
+      ]
+    },
+    {
+      "node": 1,
+      "socket": 1,
+      "core": 84,
+      "cpus": [
+        84,
+        180
+      ]
+    },
+    {
+      "node": 1,
+      "socket": 1,
+      "core": 85,
+      "cpus": [
+        85,
+        181
+      ]
+    },
+    {
+      "node": 1,
+      "socket": 1,
+      "core": 86,
+      "cpus": [
+        86,
+        182
+      ]
+    },
+    {
+      "node": 1,
+      "socket": 1,
+      "core": 87,
+      "cpus": [
+        87,
+        183
+      ]
+    },
+    {
+      "node": 1,
+      "socket": 1,
+      "core": 88,
+      "cpus": [
+        88,
+        184
+      ]
+    },
+    {
+      "node": 1,
+      "socket": 1,
+      "core": 89,
+      "cpus": [
+        89,
+        185
+      ]
+    },
+    {
+      "node": 1,
+      "socket": 1,
+      "core": 90,
+      "cpus": [
+        90,
+        186
+      ]
+    },
+    {
+      "node": 1,
+      "socket": 1,
+      "core": 91,
+      "cpus": [
+        91,
+        187
+      ]
+    },
+    {
+      "node": 1,
+      "socket": 1,
+      "core": 92,
+      "cpus": [
+        92,
+        188
+      ]
+    },
+    {
+      "node": 1,
+      "socket": 1,
+      "core": 93,
+      "cpus": [
+        93,
+        189
+      ]
+    },
+    {
+      "node": 1,
+      "socket": 1,
+      "core": 94,
+      "cpus": [
+        94,
+        190
+      ]
+    },
+    {
+      "node": 1,
+      "socket": 1,
+      "core": 95,
+      "cpus": [
+        95,
+        191
+      ]
+    }
+  ],
+  "binaries": {
+    "control": "805fa01dcf8be1dab1b35c402535ed304658f1117263b8d32272cc8e251fed03",
+    "dev": "f91fda0b300f85da06281c4a5a93a7922d9a7cb45fbe5206fbad01595579d35a"
+  },
+  "workloads": {
+    "region": {
+      "options": [
+        "--geno-r2",
+        "--ld-window",
+        "200",
+        "--ld-window-bp",
+        "1000000000",
+        "--min-r2",
+        "0.99",
+        "--chr",
+        "chr1",
+        "--from-bp",
+        "1000001",
+        "--to-bp",
+        "10000000"
+      ],
+      "inputs": {
+        "bgzf": "24d9dceeb6cf174c5112523cdc1488c55f92f8f5a484c89ac2f61807384313b4",
+        "bgzf_tbi": "f2dd96154a2f75f1c8bd49acc005036785ea03d8ab1d373e2c0a655f89bff371"
+      },
+      "sha256": "6e79b7ee4f2aa46f08ec8e325ebf39eef8fb4c0916d574e9dfde1494b1d87393",
+      "total": "154001",
+      "kept": "154001",
+      "bytes": "5346247",
+      "backend": "indexed-regions"
+    },
+    "write": {
+      "options": [
+        "--min-alleles",
+        "2",
+        "--max-alleles",
+        "2",
+        "--minGQ",
+        "10",
+        "--minQ",
+        "30",
+        "--min-meanDP",
+        "7",
+        "--max-missing",
+        "0.9",
+        "--maf",
+        "0.1",
+        "--recode-vcf-gz",
+        "--recode-INFO-all"
+      ],
+      "inputs": {
+        "vcf": "729345211e2e5455a069a73dc1f8100f91b5dfcba81c0ca2dc3e9cf4303d420e"
+      },
+      "sha256": "6ce6ee0d2631e0a5ae3fccbe70850b13afd9bd8ee62ccc298883b4da2d7d7c91",
+      "original": "2448531f4080218635c1994fe769945bc765a4fa11cd72670f4794b98f7a2991",
+      "total": "230000",
+      "kept": "118305",
+      "bytes": "222083051",
+      "backend": "fast-filter-recode-plain"
+    }
+  },
+  "blas": {
+    "BLIS_NUM_THREADS": "1",
+    "OPENBLAS_NUM_THREADS": "1",
+    "OMP_NUM_THREADS": "1",
+    "MKL_NUM_THREADS": "1"
+  },
+  "cache": "pre-read by validation, no cache flush or timed fsync",
+  "server_baseline": "7099d6071d72a8a1ffdb869a24836ddafdf3a3bfa5fdbd20ed24e3c96a863347",
+  "dense_runner": "8d810f2facd46e5c584e020d64339a7f8fae168b1f93da4864663d9d647549d7",
+  "runner": "0a25af5f356f28457d1792182f3f47f2a85e4dcb99b76cee3c78d9f95b5db47c",
+  "timing": "First SIGCONT to last wait4. Per-task wall measured from common release. CPU includes child setup. Output SHA-256 and size checked after batch."
+}

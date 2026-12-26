@@ -1,0 +1,101 @@
+{
+  "utc": "2026-12-26T09:33:42.339341+00:00",
+  "inputs": {
+    "bgzf": "24d9dceeb6cf174c5112523cdc1488c55f92f8f5a484c89ac2f61807384313b4",
+    "bgzf_tbi": "f2dd96154a2f75f1c8bd49acc005036785ea03d8ab1d373e2c0a655f89bff371"
+  },
+  "regions": {
+    "1000001": {
+      "options": [
+        "--geno-r2",
+        "--ld-window",
+        "200",
+        "--ld-window-bp",
+        "1000000000",
+        "--min-r2",
+        "0.99",
+        "--chr",
+        "chr1",
+        "--from-bp",
+        "1000001",
+        "--to-bp",
+        "4000000"
+      ],
+      "backend": "indexed-regions",
+      "total": "52304",
+      "kept": "52304",
+      "sha256": "746de7d547d1eea6d5e6ceef045e9f06e96bf2493f388a935f2228a35d8a9912",
+      "bytes": "1799403"
+    },
+    "21000001": {
+      "options": [
+        "--geno-r2",
+        "--ld-window",
+        "200",
+        "--ld-window-bp",
+        "1000000000",
+        "--min-r2",
+        "0.99",
+        "--chr",
+        "chr1",
+        "--from-bp",
+        "21000001",
+        "--to-bp",
+        "24000000"
+      ],
+      "backend": "indexed-regions",
+      "total": "58002",
+      "kept": "58002",
+      "sha256": "ec8eaffda0a9b6cf693b183935f1143c4fad5487f8069e0a5a3620614253a99e",
+      "bytes": "3282706"
+    },
+    "43000001": {
+      "options": [
+        "--geno-r2",
+        "--ld-window",
+        "200",
+        "--ld-window-bp",
+        "1000000000",
+        "--min-r2",
+        "0.99",
+        "--chr",
+        "chr1",
+        "--from-bp",
+        "43000001",
+        "--to-bp",
+        "46000000"
+      ],
+      "backend": "indexed-regions",
+      "total": "50491",
+      "kept": "50491",
+      "sha256": "d897a271328f2ff9cecf134666707c7fc3d90b139195db78934c96100cf5496c",
+      "bytes": "1786238"
+    }
+  },
+  "binaries": {
+    "control": "f91fda0b300f85da06281c4a5a93a7922d9a7cb45fbe5206fbad01595579d35a",
+    "candidate": "960bb95c1c5e8e228f3cc088ec4d20840f460c53d0c9555281e677c4578eb8a7"
+  },
+  "threads": [
+    24,
+    31,
+    32,
+    48,
+    64,
+    128
+  ],
+  "rounds": 3,
+  "blas": {
+    "BLIS_NUM_THREADS": "1",
+    "OPENBLAS_NUM_THREADS": "1",
+    "OMP_NUM_THREADS": "1",
+    "MKL_NUM_THREADS": "1"
+  },
+  "server_baseline": "7099d6071d72a8a1ffdb869a24836ddafdf3a3bfa5fdbd20ed24e3c96a863347",
+  "reference": "control with VCFTOOLS_NG_TEST_LD_INPUT_GENERIC=1 at 32 threads",
+  "scripts": {
+    "run-ld-density.py": "95bb1dcc430ab4cd95277471e2f599ff437f0f8d38ac819ca6c32fe42507d8b1",
+    "run-dense-matrix.py": "8d810f2facd46e5c584e020d64339a7f8fae168b1f93da4864663d9d647549d7",
+    "run-workstation-matrix.py": "2f0007b92c81389c4fd1ee0de50c789190ca8295abfbde03486a4d7364cc5570"
+  }
+}

@@ -51,9 +51,13 @@ source_sha="$work/source.sha256"
 # Read the 121-GiB source only once. tee keeps hashing the compressed source
 # after awk has obtained 1,000 records from Chr23 and closes the extraction
 # branch. A SIGPIPE from the now-unneeded decompressor is therefore expected.
+# A process substitution attached directly to tee can still be writing
+# when the pipeline returns. Keep its PID and wait for a successful digest.
+exec {digest_fd}> >(sha256sum >"$source_sha")
+digest_pid=$!
 set +e
 set +o pipefail
-tee -p >(sha256sum >"$source_sha") <"$source_vcf" |
+tee -p "/dev/fd/$digest_fd" <"$source_vcf" |
     "$bgzip_bin" -dc |
     awk -F '\t' -v limit="$records_per_contig" '
         /^#/ {
@@ -71,6 +75,9 @@ tee -p >(sha256sum >"$source_sha") <"$source_vcf" |
         }
     ' >"$plain_vcf"
 pipeline_status=("${PIPESTATUS[@]}")
+exec {digest_fd}>&-
+wait "$digest_pid"
+digest_status=$?
 set -o pipefail
 set -e
 if (( pipeline_status[0] != 0 || pipeline_status[2] != 0 )); then
@@ -78,7 +85,7 @@ if (( pipeline_status[0] != 0 || pipeline_status[2] != 0 )); then
         "${pipeline_status[0]}" "${pipeline_status[2]}" >&2
     exit 1
 fi
-if [[ ! -s $source_sha ]]; then
+if (( digest_status != 0 )) || [[ ! -s $source_sha ]]; then
     printf 'Source SHA-256 was not completed\n' >&2
     exit 1
 fi

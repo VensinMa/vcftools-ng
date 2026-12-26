@@ -5,7 +5,16 @@
 vcftools-ng 是 VCFtools 0.1.17 的实验性高性能、输出兼容后继实现。
 
 **最新正式版：**
-[v0.14.2 — 便携版 I/O 性能恢复](https://github.com/VensinMa/vcftools-ng/releases/tag/v0.14.2)
+[v0.14.3 — 恢复严格 CPU 预算](https://github.com/VensinMa/vcftools-ng/releases/tag/v0.14.3)
+
+**开发版 `1.0.0-dev` 尚未发布。** 参见[开发路线图](docs/roadmap-v1.0.0.zh-CN.md)和
+[默认与手动线程实测](benchmarks/results/v1-20261226/README.zh-CN.md)。
+
+> **[开发性能基线](docs/server-baseline.zh-CN.md)**
+>
+> 开发版在同一台双路 AMD EPYC 7A23 服务器上使用相同输入和参数对比。
+> 默认模式记录各版实际分配，手动模式对比相同的请求值。下方历史耗时和加速比
+> 来自 Intel Core i9-14900KF 工作站。
 
 v0.14.2 保留v0.14.1不可变能力规划器和精确科学结果契约，同时修复发布
 构建中的I/O回退。便携包现在使用libdeflate 1.25与HTSlib 1.24；BCF采用
@@ -33,9 +42,8 @@ worker 跨 shard 复用文件描述符。文本输入在严格总线程预算内
 全部科学结果先写入目标目录中的私有暂存文件，完成 flush、close 和写入
 状态检查后才统一发布；运行失败会清理暂存文件并保留原有正式结果。日志
 镜像写入失败只会关闭文件镜像，不会破坏 stderr 或科学输出。所有浮点参数
-拒绝 NaN/Inf。未指定 `--threads` 时会对调度器、CPU affinity、cgroup 和
-硬件限制求交，并将自动值限制为最多 128；阶段规划还会服从文件描述符
-上限。显式线程值不受自动 128 上限限制，但仍服从实际资源分配上限。
+拒绝 NaN/Inf。自动与手动模式均遵守调度器、CPU 亲和性、cgroup 和硬件限制。
+各阶段还受文件描述符上限约束。
 
 v0.12.4 默认生成 `PREFIX.log`，记录完整命令、输入输出、过滤参数、线程
 分配、资源使用、CSI/TBI 验证、自适应索引决定及原因、耗时、警告和最终
@@ -103,20 +111,19 @@ Tajima's D 和 FST 增加单独的锁定矩阵；v0.13.2 另行记录LD、精确
 ## 推荐安装方式
 
 Linux x86_64 便携包解压后即可运行。`bin` 中只放 `vcftools-ng`；用于
-自动构建 CSI 的私有 bcftools 放在 `libexec`。v0.14.2 便携构建同时
-打包 bcftools 1.24、HTSlib 1.24、libdeflate 1.25 和所需的非 glibc
-运行库：
+自动构建 CSI 的私有 bcftools 放在 `libexec`。v0.14.3 便携构建同时
+打包 bcftools 1.24、HTSlib 1.24 和所需的非 glibc 运行库。
 
 ```bash
-curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v0.14.2/vcftools-ng-v0.14.2-linux-x86_64.tar.gz
-curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v0.14.2/vcftools-ng-v0.14.2-linux-x86_64.tar.gz.sha256
-sha256sum -c vcftools-ng-v0.14.2-linux-x86_64.tar.gz.sha256
-tar -xzf vcftools-ng-v0.14.2-linux-x86_64.tar.gz
-./vcftools-ng-v0.14.2-linux-x86_64/bin/vcftools-ng --version
+curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v0.14.3/vcftools-ng-v0.14.3-linux-x86_64.tar.gz
+curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v0.14.3/vcftools-ng-v0.14.3-linux-x86_64.tar.gz.sha256
+sha256sum -c vcftools-ng-v0.14.3-linux-x86_64.tar.gz.sha256
+tar -xzf vcftools-ng-v0.14.3-linux-x86_64.tar.gz
+./vcftools-ng-v0.14.3-linux-x86_64/bin/vcftools-ng --version
 ```
 
 压缩包SHA-256：
-`95dd2c3cc431759d77bb2f7c15b9a74a7c081632895f9e80ad7f71eeb052ae41`。
+`06856558741135d92c2242ec1d08f9714317a99af9ea47c31bdbbc1d32b57560`。
 
 便携包面向 glibc 2.17 或更高版本，在 CentOS 7 兼容的
 manylinux2014 基线上构建。无需安装 CMake、编译器、Conda、系统
@@ -130,7 +137,7 @@ HTSlib 或系统 bcftools。解压后请保持 `bin`、`lib` 和 `libexec`
 
 | 版本 | 解决的问题 | 关键参数或行为 | 推荐方式 |
 |---|---|---|---|
-| [v0.9.0](docs/versions/v0.9.0.md) | 建立首个共享高性能扫描路径 | 核心位点过滤和统计 | 历史里程碑；新任务使用v0.14.2 |
+| [v0.9.0](docs/versions/v0.9.0.md) | 建立首个共享高性能扫描路径 | 核心位点过滤和统计 | 历史里程碑 |
 | [v0.11.2](docs/releases/v0.11.2.md) | 扩展兼容范围与并行输入 | 个体/群体统计、LD/PCA、转换、diff、自动CSI | 历史兼容里程碑 |
 | [v0.11.3](docs/releases/v0.11.3.md) | 修复低核心 `--counts` 回归 | 直接文本计数融合、自适应输入 | v0.13.0已经继承 |
 | [v0.12.1](docs/releases/v0.12.1.md) | 减少重复位点解析并扩展精确重编码 | 融合位点输出、`--recode-vcf-gz` | 可兼容统计应在一次运行中组合 |
@@ -140,14 +147,85 @@ HTSlib 或系统 bcftools。解压后请保持 `bin`、`lib` 和 `libexec`
 | [v0.13.0](docs/releases/v0.13.0.md) | 避免大体积普通VCF的I/O压力和部分结果发布 | 事务式输出；`--recode`默认BGZF；`--recode-vcf`；严格线程预算 | 已由后续版本继承 |
 | [v0.13.1](docs/releases/v0.13.1.md) | 消除常用选择和群体统计的通用流水线开销 | 直接位点/样本投影；pi/Tajima/FST归约；Plain VCF自适应零拷贝 | 历史性能里程碑 |
 | [v0.14.1](docs/releases/v0.14.1.md) | 统一精确能力决策并减少无用解码与后处理 | 不可变 QueryPlan；按需 FORMAT；连续 LD；sample-major PCA；边界加固 | 已由v0.14.2继承 |
-| [v0.14.2](docs/releases/v0.14.2.md) | 恢复便携版BGZF/BCF及超大Plain VCF性能 | libdeflate 1.25；BCF感知预算；8 GiB以内mmap、更大输入pread | 所有新任务的推荐版本 |
+| [v0.14.2](docs/releases/v0.14.2.md) | 恢复便携版BGZF/BCF及超大Plain VCF性能 | libdeflate 1.25；BCF感知预算；8 GiB以内mmap、更大输入pread | 历史性能记录 |
+| [v0.14.3](docs/releases/v0.14.3.md) | 修复输入和压缩线程合计超出 CPU 预算的问题 | Linux 下整个进程树共享 CPU 上限 | 推荐正式版 |
+
+### CPU 预算
+
+`--threads N` 或 `-t N` 以 N 为上限，同时遵守调度器、CPU 亲和性、cgroup
+和硬件限额。Linux 在常见的 v2 和 v1 CPU 挂载点检查本进程所属目录及可见
+上级目录的配额，非整数 CPU 配额向上取整。显式请求可以超过 128。主进程、
+压缩线程和自动启动的 bcftools 子进程共用这一上限。等待 I/O 的线程可以重叠。
+
+省略 `--threads` 时，正式版 v0.14.3 的自动上限为 128。开发版
+`1.0.0-dev` 通常沿用该上限，在 Linux 上优先使用物理核。只要有效用户、
+继承的 CPU 掩码和应用 `-t` 之前的可用预算一致，独立命令就会自动协调。
+不同终端启动的命令也可以相互识别，无需额外启动器或内存绑定。
+
+- 手动任务登记实际可用的请求数，并发调度保留这一预算。优先选择空闲物理核，
+  尽量放在同一 NUMA 节点，再选空闲的 SMT 线程，最后复用负载较低的逻辑
+  CPU。资源紧张时允许范围重叠。默认任务分享可用资源，每个至少分到一个 CPU。
+- 启动分配时若同组只有一条命令，且单个节点放不下所需的物理核，优先使用
+  尽可能少的节点，在这些节点间均分。可用核较少的节点按实际容量分配。
+  例如双路各 48 核的空闲服务器上，手动 64 线程通常分到每路 32 核。
+  发现其他任务后，优先把同一任务的 CPU 集中在同一节点，给后续任务留出空间。
+- 默认任务先分享手动任务预留后剩余的物理核。若每个默认任务能分到的物理核
+  不超过所有任务均分物理核时的三分之二，且还有空闲逻辑 CPU，可用 SMT
+  补到均分值。在资源已被全部预留时，任务仍可共享 CPU 时间。
+- BCF 索引分块统计和 BGZF 索引快速统计跨 NUMA 节点、且有至少 32 个读取
+  线程时，程序可以按共享三级缓存分组。读取线程数按组内可用 CPU 数分配，
+  每个线程可以在本组的可用 CPU 内调度。主线程仍保留进程启动时的分配范围。
+  只使用一个节点、请求超过可用物理核数或缺少有效缓存拓扑时，沿用进程范围。
+- 同组只有一条默认和一条手动命令，且手动请求少于可用物理核数时，
+  两种命令都可以按缓存分组。默认索引扫描分到至少 32 个 CPU，需要用空闲
+  SMT 线程补足时，若剩余物理核已跨多个节点，就在同等负载下优先补给
+  本任务分到 CPU 较少的节点。例如在双路各 48 核、每核两线程的机器上，
+  手动 88 线程先启动，每路各拿到 44 核。默认任务可以用每路剩下的 4 个
+  物理核和 20 个空闲 SMT 线程，每路合计 24 个逻辑 CPU。
+- 其他情况下，加入已有任务的默认命令使用进程范围。手动预算总和仍小于
+  可用物理核数时，跨节点的手动任务也能按缓存分组。只有默认任务会在
+  分片间暂停或唤醒部分读取线程。其他任务加入后，长扫描可以让活动的读取线程共用
+  更小的 CPU 范围，恢复完整分配时回到原缓存组。错峰加入的长任务可在启动
+  范围内留出恢复并行度的余量。输出顺序与内存策略保持不变。
+- 为识别几乎同时启动的命令，默认任务在分配开始约 3 ms 后检查同组任务，
+  这段时间包含拓扑读取。发现其他命令时，间隔 5 ms 复查，任务总数稳定
+  即停止，最多复查三次。手动任务跳过这一步。两种模式在竞争选核锁时都有
+  12 ms 的重试时限。长任务在提交输出块时复查读取并发，间隔至少 4 ms。
+  这些间隔不保证实际调度延迟，在百毫秒级短任务中也会影响相对耗时。
+- 协调通过 Linux 的打开文件描述锁（OFD 锁）实现。用户运行目录或共享内存
+  中的个人锁文件大小为零，不保存样本名、输入路径或进程号。进程退出或被
+  强制终止后由内核释放锁。每组有 256 个登记位置。锁不可用或登记位置
+  已满时，新增任务按本地资源规划，仍遵守自身的 CPU 限额。
+  已有的 `compact` 和 `balanced` 放置策略会跳过协调。程序只修改自己的亲和性。
+- 日志中的 `CPU group jobs` 和 `CPU group explicit` 分别记录启动时的总任务数
+  和手动任务数。`Auto peers` 包含当前默认任务，`CPU allocation` 表示启动时
+  的 CPU 范围。分组时 `Reader cache groups` 记录三级缓存组数。
+  `Adaptive readers min` 是最低读取并发上限，不能用作利用率。
+  `Reader CPU changes` 统计预留范围的调整次数。`Reader affinity skips` 记录
+  调整失败或因外部限制而跳过的次数。
+
+开发版仅在以下条件全部满足时才可自动使用全部可见逻辑 CPU，最多 192 个。
+
+- Linux 启动协调可用，且启动时同组只有当前进程。
+- 实际分配覆盖整个可见掩码，共 64–192 个逻辑 CPU。每个可见物理核都有
+  两个可见的硬件线程（SMT2），单插槽也适用。
+- 输入是非机械盘上已有索引的 BGZF VCF，压缩文件大小除以可见逻辑 CPU
+  数至少为 64 MiB。
+- 自动输入后端可使用融合解析路径。仅运行 `--counts`，使用全部样本，不限定
+  区间，不做频率、基因型或深度过滤。
+
+触发例外时，日志会记录 `Automatic SMT: large indexed counts`。最快档位随机器
+和任务而变，比较时请同时查看 `Effective threads`。
 
 ### 推荐参数
 
-- 保持默认 `--input-backend auto`。程序会按工作负载选择BGZF索引区域、
-  Plain VCF对齐范围或BCF流式读取。
-- 不指定 `--threads` 时自动检测有效资源；在调度系统中也可显式设为已分配
-  CPU数。自动值最高128，显式值仍服从实际资源分配。
+- 保持默认 `--input-backend auto`。使用 `--chr` 选择整条染色体时，符合条件
+  的位点统计可沿用 BGZF 快速解析。对于已有索引的 BCF，至少 4 线程时可并行
+  解码、计算和格式化独立位点统计，再按序提交。流式读取、坐标筛选和依赖
+  跨位点状态的分析按需保留通用路径。
+- 默认 `--recode` 和 `--recode-vcf-gz` 共用索引文本 VCF 的样本筛选优化。
+  支持的 FORMAT 布局在保留 50%～80% 样本时直接复制所选列，其他情况按计划
+  选择严格投影或完整解析。压缩线程仍从总预算中预留。
 - 使用 `--recode` 默认生成确定性 `.vcf.gz`；只有确实需要未压缩文件时才
   使用 `--recode-vcf`。
 - 需要保留全部输入INFO时添加 `--recode-INFO-all`。除非明确不需要，建议
@@ -224,7 +302,7 @@ VCFtools 0.1.17 是兼容性 oracle。只有通过完整文件 `cmp` 的工作�
 
 | 参数 | 作用 |
 |---|---|
-| `--threads N`、`-t N` | 设置输入/计算/I/O 共享 worker 预算；自动检测各资源上限并最多取 128 |
+| `--threads N`、`-t N` | 设置整个进程树的 CPU 上限，实际预算为 N 与可用限额中的较小值 |
 | `--batch-size N` | 调整通用有界流水线批大小 |
 | `--input FILE` | 自动识别 VCF/BGZF VCF/BCF 的输入别名 |
 | `--compat exact` | 显式选择当前唯一的精确兼容模式 |
@@ -400,6 +478,8 @@ v0.12.2 只把索引作为自适应加速手段：BGZF完整重编码在1线程�
 BGZF/BCF区域查询才优先复用或构建索引；紧凑型全文件统计从4线程起复用
 已有索引，但不为单次扫描临时构建索引。`--no-auto-index` 已移除。
 `--input-backend stream|indexed` 仍可用于高级诊断和显式覆盖。
+
+**以下为原 Intel Core i9-14900KF 工作站的历史基准结果**
 
 ## v0.14.2 统一便携包 A/B
 

@@ -1,0 +1,54 @@
+{
+  "case": "region",
+  "threads": [
+    8,
+    16,
+    32,
+    48,
+    64,
+    4,
+    2
+  ],
+  "repeats": 3,
+  "binaries": {
+    "control": "805fa01dcf8be1dab1b35c402535ed304658f1117263b8d32272cc8e251fed03",
+    "dev": "f91fda0b300f85da06281c4a5a93a7922d9a7cb45fbe5206fbad01595579d35a"
+  },
+  "workload": {
+    "options": [
+      "--geno-r2",
+      "--ld-window",
+      "200",
+      "--ld-window-bp",
+      "1000000000",
+      "--min-r2",
+      "0.99",
+      "--chr",
+      "chr1",
+      "--from-bp",
+      "1000001",
+      "--to-bp",
+      "10000000"
+    ],
+    "inputs": {
+      "bgzf": "24d9dceeb6cf174c5112523cdc1488c55f92f8f5a484c89ac2f61807384313b4",
+      "bgzf_tbi": "f2dd96154a2f75f1c8bd49acc005036785ea03d8ab1d373e2c0a655f89bff371"
+    },
+    "sha256": "6e79b7ee4f2aa46f08ec8e325ebf39eef8fb4c0916d574e9dfde1494b1d87393",
+    "total": "154001",
+    "kept": "154001",
+    "bytes": "5346247",
+    "backend": "indexed-regions"
+  },
+  "runner": "8d810f2facd46e5c584e020d64339a7f8fae168b1f93da4864663d9d647549d7",
+  "timing": "2f0007b92c81389c4fd1ee0de50c789190ca8295abfbde03486a4d7364cc5570",
+  "blas": {
+    "BLIS_NUM_THREADS": "1",
+    "OPENBLAS_NUM_THREADS": "1",
+    "OMP_NUM_THREADS": "1",
+    "MKL_NUM_THREADS": "1"
+  },
+  "server_baseline": "7099d6071d72a8a1ffdb869a24836ddafdf3a3bfa5fdbd20ed24e3c96a863347",
+  "previous": "662753bb9ce2aea73f61f9e3584051011cb48f193b2ffcb2d339f37c1998679e",
+  "cache": "pre-read by validation, no cache flush or timed fsync"
+}

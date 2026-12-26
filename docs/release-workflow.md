@@ -32,10 +32,20 @@ Run only after explicit release authorization:
 3. Plain VCF;
 4. BCF using the default adaptive policy.
 
-The standard host matrix uses 1/2/4/8/12/16/24/28/32 threads, strict serial
-execution, and at most three vcftools-ng repeats. A retained Original oracle and timing are reused
-without rerunning Original when its version, input hashes, workload, and
-compatibility contract are unchanged. The driver must validate every locked
+These are requirements for the next release driver. The historical v0.14.1
+and v0.14.2 drivers have different thread sets or reuse rules. They do not
+implement the EPYC release gate. The new development runner covers three
+scenarios on 230k records and does not qualify a release.
+
+For v1.0.0, add an invocation with no thread option to the EPYC matrix of
+explicit 1/2/4/8/16/32/48/64/96/128/192 threads. Record the effective CPU
+budget independently of the request. Compare each default to the fastest
+measured explicit setting for that build, and compare explicit results at
+matching allocations. Keep strict serial execution and at most three
+vcftools-ng repeats per release row. Reuse a retained Original oracle when its version, input hashes, workload
+and compatibility contract are unchanged. Timing comparisons require a
+matching [server baseline](server-baseline.zh-CN.md) on the same host.
+When no compatible timing exists, report absolute time and omit speedup. The driver must validate every locked
 artifact first and stop rather than regenerate or overwrite it. If any of
 those identities intentionally changes, Original is measured once per
 distinct input format. The two BGZF scenarios share the same Original oracle
@@ -65,9 +75,8 @@ package verification. README, technical records, and Release notes must label
 the full-data values as inherited and must not present them as new
 measurements.
 
-When the release owner explicitly chooses staged qualification, run the driver
-with `GATE_ONLY=1`. Publication may proceed only after all first-repeat
-candidate gates pass (36 for the standard four-scenario, nine-thread matrix).
+The next driver must support `GATE_ONLY=1` for explicitly authorized staged qualification. Publication may proceed only after all first-repeat
+candidate gates pass (44 for the EPYC four-scenario, eleven-thread matrix).
 Documentation and Release notes must then label every
 value as single-run, state that follow-up repeats are pending, and avoid
 multi-run mean or monotonic-scaling claims. Resume later with `GATE_ONLY=0`; completed

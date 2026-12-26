@@ -1,4 +1,9 @@
 #include "input_source.h"
+#include "indexed_density.h"
+#include "cpu_layout.h"
+#include "cpu_quota.h"
+#include "reader_gate.h"
+#include "thread_start.h"
 
 #include <htslib/hts.h>
 #include <htslib/tbx.h>
@@ -21,7 +26,10 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <span>
+#include <sstream>
 #include <stdexcept>
+#include <string_view>
 #include <thread>
 #include <utility>
 
@@ -81,8 +89,8 @@ ResourcePlan plan_stream_resources(
 }
 
 ResourcePlan plan_ordered_stream_resources(
-    unsigned total_threads, bool compressed,
-    bool bcf_stream) {
+    unsigned total_threads, bool compressed, bool bcf_stream,
+    bool filtered_plain_recode_only) {
     ResourcePlan plan;
     plan.total_threads = std::max(1u, total_threads);
     plan.input_threads = 1;
@@ -99,9 +107,17 @@ ResourcePlan plan_ordered_stream_resources(
         return plan;
     }
     // The generic ordered pipeline owns one calling committer and one reader.
-    const unsigned stage_budget = plan.total_threads - 2;
+    // The serial BCF reader and ordered plain-text sink saturate before
+    // large pools do. For filtered BCF -> plain VCF alone, 4 decompressors
+    // and 9 compute workers reached the measured throughput plateau. Keep
+    // the user's CPU allowance intact for affinity and diagnostics.
+    const unsigned concurrency =
+        compressed && bcf_stream && filtered_plain_recode_only
+            ? std::min(16u, plan.total_threads)
+            : plan.total_threads;
+    const unsigned stage_budget = concurrency - 2;
     if (bcf_stream && stage_budget > 2) {
-        const unsigned decode_share = (plan.total_threads + 3u) / 4u;
+        const unsigned decode_share = 1u + (concurrency - 1u) / 4u;
         plan.hts_io_threads = std::min(
             decode_share, stage_budget - 2u);
     } else if (compressed && stage_budget > 2) {
@@ -246,6 +262,12 @@ struct IndexValidation {
 struct KStringBuffer {
     kstring_t value{0, 0, nullptr};
 
+    KStringBuffer() = default;
+    KStringBuffer(const KStringBuffer&) = delete;
+    KStringBuffer& operator=(const KStringBuffer&) = delete;
+    KStringBuffer(KStringBuffer&& other) noexcept
+        : value(std::exchange(other.value, kstring_t{})) {}
+
     ~KStringBuffer() {
         std::free(value.s);
     }
@@ -302,23 +324,28 @@ IndexValidation validate_index_file(
         for (int tid = 0; tid < indexed_sequences; ++tid) {
             std::uint64_t mapped = 0;
             std::uint64_t unmapped = 0;
-            if (hts_idx_get_stat(
-                    index.get(), tid, &mapped, &unmapped) != 0) {
-                return {
-                    false,
-                    "could not read BCF index statistics"};
-            }
-            if (mapped == 0) {
+            const bool has_stats = hts_idx_get_stat(
+                index.get(), tid, &mapped, &unmapped) == 0;
+            if (has_stats && mapped == 0) {
                 continue;
             }
             IteratorPtr iterator(bcf_itr_queryi(
                 index.get(), tid, 0, HTS_POS_MAX));
             RecordPtr record(bcf_init());
-            if (!iterator || !record ||
-                bcf_itr_next(
-                    probe_input.get(), iterator.get(),
-                    record.get()) < 0 ||
-                record->rid != tid) {
+            if (!iterator || !record) {
+                return {false, "could not create BCF index probe"};
+            }
+            const int status = bcf_itr_next(
+                probe_input.get(), iterator.get(), record.get());
+            // CSI can omit statistics for an empty contig between two
+            // populated ones. Accept that case only on a clean iterator EOF.
+            if (!has_stats) {
+                if (status == -1) {
+                    continue;
+                }
+                return {false, "could not read BCF index statistics"};
+            }
+            if (status < 0 || record->rid != tid) {
                 return {
                     false,
                     "BCF index probe did not return the expected "
@@ -811,7 +838,8 @@ ResourcePlan plan_resources(
     bool compressed_stream, bool text_parsing = false,
     std::optional<bool> rotational = std::nullopt,
     bool page_cache_prefetched = false,
-    bool bcf_stream = false) {
+    bool bcf_stream = false,
+    bool filtered_plain_recode_only = false) {
     ResourcePlan plan;
     plan.total_threads = std::max(1u, requested_threads);
     plan.storage_profile_known = rotational.has_value();
@@ -844,7 +872,8 @@ ResourcePlan plan_resources(
         }
     } else {
         const ResourcePlan stream = plan_ordered_stream_resources(
-            plan.total_threads, compressed_stream, bcf_stream);
+            plan.total_threads, compressed_stream, bcf_stream,
+            filtered_plain_recode_only);
         plan.input_threads = stream.input_threads;
         plan.hts_io_threads = stream.hts_io_threads;
         plan.hts_coordinator_threads =
@@ -999,6 +1028,211 @@ unsigned descriptor_limited_input_threads(unsigned requested) {
     return std::max(1u, std::min(requested, descriptor_cap));
 }
 
+// Discard FORMAT data only after checking every sample. Leave the original
+// line intact for HTSlib on malformed fields, unusual ploidy, undeclared
+// tags and layouts outside this small grammar.
+enum class Projection { ld_gt, fixed_columns, samples, statistics, wide };
+
+template <Projection mode = Projection::ld_gt>
+bool project_text(std::string_view line, const bcf_hdr_t* header,
+                  kstring_t& output, std::span<const int> selected = {},
+                  bool need_dp = false, bool need_gq = false) {
+    std::size_t start = 0;
+    for (int column = 0; column < 8; ++column) {
+        const auto tab = line.find('\t', start);
+        if (tab == line.npos || tab == start) {
+            return false;
+        }
+        start = tab + 1;
+    }
+    const auto tab = line.find('\t', start);
+    if (tab == line.npos ||
+        (!line.substr(start).starts_with("GT:") &&
+         (mode == Projection::ld_gt || line.substr(start, tab - start) != "GT")) ||
+        tab - start > 128 || bcf_hdr_nsamples(header) <= 0 ||
+        line.find('\0') != line.npos) {
+        return false;
+    }
+
+    // Validate the declaration and reject duplicate keys. Limit the subset
+    // to small layouts with integer lists and short textual annotations.
+    std::array<int, 16> ids;
+    std::array<unsigned, 16> types;
+    std::array<bool, 16> retain;
+    std::array<char, 6> format;
+    std::size_t retained = 0;
+    std::size_t fields = 0;
+    for (std::size_t pos = start; pos <= tab;) {
+        const auto colon = line.substr(pos, tab - pos).find(':');
+        const auto end = colon == line.npos ? tab : pos + colon;
+        if (fields == types.size() || pos == end) {
+            return false;
+        }
+        const std::string key(line.substr(pos, end - pos));
+        // HTSlib uses FORMAT/LEN to infer the span of symbolic alleles.
+        if (key == "LEN") {
+            return false;
+        }
+        const int id = bcf_hdr_id2int(header, BCF_DT_ID, key.c_str());
+        if (!bcf_hdr_idinfo_exists(header, BCF_HL_FMT, id) ||
+            std::find(ids.begin(), ids.begin() + fields, id) !=
+                ids.begin() + fields) {
+            return false;
+        }
+        const auto type = bcf_hdr_id2type(header, BCF_HL_FMT, id);
+        if (type != BCF_HT_STR && (fields == 0 || type != BCF_HT_INT)) {
+            return false;
+        }
+        if constexpr (mode == Projection::statistics) {
+            retain[fields] = (need_dp && key == "DP") || (need_gq && key == "GQ");
+            if (retain[fields]) {
+                if (type != BCF_HT_INT) {
+                    return false;
+                }
+                // The two unique keys consume at most six bytes including colons.
+                format[retained++] = ':';
+                format[retained++] = key[0];
+                format[retained++] = key[1];
+            }
+        }
+        ids[fields] = id;
+        types[fields++] = type;
+        pos = end + 1;
+    }
+
+    const auto samples = static_cast<std::size_t>(bcf_hdr_nsamples(header));
+    // Each accepted sample has at least one tab and three genotype bytes.
+    if (samples > (line.size() - tab) / 4) {
+        return false;
+    }
+    // Copy either the eight fixed fields, those fields plus GT, or all
+    // nine columns up to the first sample. Never modify the fallback line.
+    std::size_t prefix = start - 1;
+    std::size_t capacity = prefix;
+    if constexpr (mode == Projection::ld_gt) {
+        prefix = start + 2;
+        capacity = prefix + 4 * samples;
+    } else if constexpr (mode == Projection::samples || mode == Projection::wide) {
+        prefix = tab;
+        capacity = line.size();
+    } else if constexpr (mode == Projection::statistics) {
+        prefix = start + 2;
+        capacity = line.size();
+    }
+    if (ks_resize(&output, capacity + 1) < 0) {
+        fail("Could not allocate VCF projection buffer");
+    }
+    std::memcpy(output.s, line.data(), prefix);
+    char* dest = output.s + prefix;
+    if constexpr (mode == Projection::statistics) {
+        std::memcpy(dest, format.data(), retained);
+        dest += retained;
+    }
+    std::size_t next = 0;
+    const char* p = line.data() + tab;
+    const char* const end = line.data() + line.size();
+    const auto allele = [](char c) { return c == '0' || c == '1' || c == '.'; };
+    for (std::size_t sample = 0; sample < samples; ++sample) {
+        const auto* sample_start = p;
+        if (end - p < 4 || p[0] != '\t' || !allele(p[1]) ||
+            (p[2] != '/' && p[2] != '|') || !allele(p[3])) {
+            return false;
+        }
+        if constexpr (mode == Projection::wide) {
+            // HTSlib parses the retained columns verbatim. Validate the
+            // omitted columns below even if no requested filter uses them.
+            if (next < selected.size() && selected[next] == static_cast<int>(sample)) {
+                p += 4;
+                if (fields > 1) {
+                    if (p == end || *p != ':') {
+                        return false;
+                    }
+                    const auto* stop = static_cast<const char*>(std::memchr(p, '\t', end - p));
+                    p = stop ? stop : end;
+                }
+                std::memcpy(dest, sample_start, p - sample_start);
+                dest += p - sample_start;
+                ++next;
+                continue;
+            }
+        }
+        if constexpr (mode == Projection::ld_gt) {
+            std::memcpy(dest, p, 4);
+            dest += 4;
+        }
+        bool keep = false;
+        if constexpr (mode == Projection::statistics) {
+            keep = next < selected.size() && selected[next] == static_cast<int>(sample);
+            if (keep) {
+                std::memcpy(dest, p, 4);
+                dest += 4;
+                ++next;
+            }
+        }
+        p += 4;
+        for (std::size_t col = 1; col < fields; ++col) {
+            const char* field = p;
+            if (end - p < 2 || *p++ != ':') {
+                return false;
+            }
+            if (types[col] == BCF_HT_STR) {
+                const auto letter = [](char c) {
+                    return c == '.' || (c >= 'A' && c <= 'Z') ||
+                           (c >= 'a' && c <= 'z');
+                };
+                if (!letter(*p++)) {
+                    return false;
+                }
+                if (p < end && letter(*p)) {
+                    ++p;
+                }
+                continue;
+            }
+            // Up to nine decimal digits cannot overflow HTSlib int32.
+            for (int values = 0;; ++values) {
+                if (p == end || values == 16) {
+                    return false;
+                }
+                if (*p == '.') {
+                    ++p;
+                } else {
+                    const char* begin = p;
+                    while (p < end && *p >= '0' && *p <= '9') {
+                        ++p;
+                    }
+                    if (p == begin || p - begin > 9) {
+                        return false;
+                    }
+                }
+                if (p == end || *p != ',') {
+                    break;
+                }
+                ++p;
+            }
+            if constexpr (mode == Projection::statistics) {
+                if (keep && retain[col]) {
+                    std::memcpy(dest, field, p - field);
+                    dest += p - field;
+                }
+            }
+        }
+        if constexpr (mode == Projection::samples) {
+            if (next < selected.size() &&
+                selected[next] == static_cast<int>(sample)) {
+                std::memcpy(dest, sample_start, p - sample_start);
+                dest += p - sample_start;
+                ++next;
+            }
+        }
+    }
+    if (p != end || next != selected.size()) {
+        return false;
+    }
+    output.l = dest - output.s;
+    *dest = '\0';
+    return true;
+}
+
 class StreamSource final : public OrderedShardSource {
 public:
     StreamSource(
@@ -1019,7 +1253,8 @@ public:
         }
         resources_ = plan_resources(
             options.total_threads, false, compressed, false,
-            detect_rotational_storage(path_), false, bcf_stream);
+            detect_rotational_storage(path_), false, bcf_stream,
+            options.filtered_plain_recode_only);
         if (resources_.hts_io_threads > 0 &&
             hts_set_threads(
                 input_.get(),
@@ -1027,6 +1262,10 @@ public:
             fail("Could not enable HTSlib input threads: " + path_);
         }
         header_ = read_header(input_.get(), path_);
+        project_gt_ = options.project_ld_gt &&
+                      format != nullptr && format->format == vcf;
+        reuse_records_ = bcf_stream && compressed &&
+                         options.filtered_plain_recode_only;
         fallback_reason_ = std::move(fallback_reason);
     }
 
@@ -1037,14 +1276,26 @@ public:
     std::vector<RecordPtr> next_batch(
         std::size_t maximum_records) override {
         std::vector<RecordPtr> records;
+        if (reuse_records_) {
+            std::lock_guard lock(recycle_mutex_);
+            if (!recycled_.empty()) {
+                records = std::move(recycled_.back());
+                recycled_.pop_back();
+            }
+        }
         records.reserve(maximum_records);
-        while (records.size() < maximum_records) {
-            RecordPtr record(bcf_init());
+        std::size_t count = 0;
+        while (count < maximum_records) {
+            if (count == records.size()) {
+                records.emplace_back(bcf_init());
+            }
+            auto& record = records[count];
             if (!record) {
                 fail("Could not allocate HTSlib input record");
             }
-            const int status =
-                bcf_read(input_.get(), header_.get(), record.get());
+            const int status = project_gt_
+                ? read_ld_line(record.get())
+                : bcf_read(input_.get(), header_.get(), record.get());
             if (status == -1) {
                 break;
             }
@@ -1053,9 +1304,19 @@ public:
                     "HTSlib reported a truncated, malformed, or unreadable "
                     "variant stream: " + path_);
             }
-            records.push_back(std::move(record));
+            ++count;
         }
+        records.resize(count);
         return records;
+    }
+
+    void recycle_records(std::vector<RecordPtr>& records) override {
+        if (reuse_records_) {
+            // bcf_read resets each record while keeping its storage. The
+            // pipeline limits the number of reusable batches to three.
+            std::lock_guard lock(recycle_mutex_);
+            recycled_.push_back(std::move(records));
+        }
     }
 
     const ResourcePlan& resources() const noexcept override {
@@ -1087,12 +1348,38 @@ public:
         input_.reset();
     }
 
+    std::size_t projected_gt_records() const noexcept override {
+        return projected_;
+    }
+
 private:
+    int read_ld_line(bcf1_t* record) {
+        auto& line = raw_.value;
+        const int status = hts_getline(input_.get(), '\n', &line);
+        if (status < 0) {
+            return status;
+        }
+        kstring_t* parse = &line;
+        if (line.l && project_text({line.s, line.l}, header_.get(),
+                                    compact_.value)) {
+            parse = &compact_.value;
+            ++projected_;
+        }
+        return vcf_parse1(parse, header_.get(), record) == 0 ? 0 : -2;
+    }
+
+    bool project_gt_ = false;
+    std::size_t projected_ = 0;
+    KStringBuffer raw_;
+    KStringBuffer compact_;
     std::string path_;
     HtsFilePtr input_;
     HeaderPtr header_;
     ResourcePlan resources_;
     std::string fallback_reason_;
+    bool reuse_records_ = false;
+    std::mutex recycle_mutex_;
+    std::vector<std::vector<RecordPtr>> recycled_;
 };
 
 struct ShardSpec {
@@ -1110,14 +1397,35 @@ struct RecordChunk {
     std::size_t chunk_ordinal = 0;
     bool final = false;
     std::vector<RecordPtr> records;
+    std::size_t compact_record_bytes = 0;
+    std::unique_ptr<IndexedBlock> block{};
+
+    bool empty_marker = false;
+
+    // Keep the old slot cost for general input. LD and indexed selections decode
+    // smaller records, so a slot may hold up to eight compact chunks. Charge
+    // in MiB using HTSlib buffer capacities, including full FORMAT fallbacks.
+    // This is a scheduling estimate, not a limit on a single large record.
+    static constexpr std::size_t full_cost = 8;
+    std::size_t queue_cost() const noexcept {
+        if (empty_marker) {
+            return 0;
+        }
+        return compact_record_bytes == 0
+                   ? full_cost
+                   : std::min<std::size_t>(
+                         full_cost, 1 + (compact_record_bytes - 1) / kMib);
+    }
 };
 
 class ParallelShardSource : public OrderedShardSource {
 public:
     ParallelShardSource(
         SourceOptions options, HeaderPtr header,
-        std::vector<ShardSpec> shards, ResourcePlan resources)
-        : options_(std::move(options)),
+        std::vector<ShardSpec> shards, ResourcePlan resources,
+        bool compact_selection = false)
+        : compact_input_(options.project_ld_gt || compact_selection),
+          options_(std::move(options)),
           header_(std::move(header)),
           shards_(std::move(shards)),
           resources_(resources),
@@ -1125,10 +1433,21 @@ public:
               std::max<std::size_t>(
                   2, static_cast<std::size_t>(
                          std::max(1u, resources_.input_threads)))),
-          maximum_completed_chunks_(
+          maximum_queue_units_(
               std::max<std::size_t>(
                   8, static_cast<std::size_t>(
-                         std::max(1u, resources_.input_threads)) * 4)) {}
+                         std::max(1u, resources_.input_threads)) * 4) *
+              RecordChunk::full_cost),
+          gate_(options_.bcf_site_stats ? options_.jobs : nullptr, resources_.input_threads) {
+        if (options_.bcf_site_stats) {
+            // These workers keep one raw record per reader. Extra lookahead
+            // lets them work around a dense shard near the front of the queue.
+            maximum_ahead_ *= 3;
+        }
+        if (options_.project_ld_gt) {
+            projected_.resize(std::max(1u, resources_.input_threads));
+        }
+    }
 
     ~ParallelShardSource() override {
         stop_workers();
@@ -1188,8 +1507,14 @@ public:
                 break;
             }
             auto found = completed_.find(expected);
+            const bool queue_full = queued_units_ >= maximum_queue_units_;
             current_chunk_ = std::move(found->second);
+            queued_units_ -= current_chunk_.queue_cost();
             completed_.erase(found);
+            const bool empty = current_chunk_.empty_marker;
+            if (empty) {
+                --empty_shards_;
+            }
             if (current_chunk_.final) {
                 ++next_shard_to_consume_;
                 next_chunk_to_consume_ = 0;
@@ -1197,8 +1522,19 @@ public:
                 ++next_chunk_to_consume_;
             }
             lock.unlock();
-            assignment_available_.notify_all();
-            chunk_slot_available_.notify_all();
+            if (current_chunk_.final && !empty) {
+                assignment_available_.notify_one();
+            }
+            if (current_chunk_.block) {
+                gate_.poll();
+                current_chunk_.block->commit();
+                current_chunk_.block.reset();
+            }
+            if (queue_full) {
+                // When full, the next expected chunk can still publish.
+                // Waking just one arbitrary producer could strand it.
+                chunk_slot_available_.notify_all();
+            }
         }
         return batch;
     }
@@ -1215,6 +1551,14 @@ public:
         return shards_.size();
     }
 
+    std::size_t projected_gt_records() const noexcept override {
+        std::size_t count = 0;
+        for (auto n : projected_) {
+            count += n;
+        }
+        return count;
+    }
+
 protected:
     const SourceOptions& options() const noexcept {
         return options_;
@@ -1225,22 +1569,34 @@ protected:
             options_.target_batch_records / 4, 256, 1024);
     }
 
-    void publish_chunk(RecordChunk chunk) {
+    bool publish_chunk(RecordChunk chunk) {
         const auto key = std::pair{
             chunk.shard_ordinal, chunk.chunk_ordinal};
+        // Sparse indexed scans may span many empty coordinate windows.
+        // Keep their ordered end markers, but release the reserved record
+        // storage and the look-ahead credit as soon as emptiness is proven.
+        // Keep the original horizon for full FORMAT and BCF records:
+        // starting too many large decoders at once stalls ordered delivery.
+        const bool empty = compact_input_ && chunk.final &&
+                           chunk.chunk_ordinal == 0 && chunk.records.empty();
+        if (empty) {
+            chunk.empty_marker = true;
+            std::vector<RecordPtr>().swap(chunk.records);
+        }
+        const auto units = chunk.queue_cost();
         std::unique_lock lock(mutex_);
         chunk_slot_available_.wait(lock, [&] {
             const auto expected = std::pair{
                 next_shard_to_consume_, next_chunk_to_consume_};
-            return cancelled_ || failure_ ||
-                   completed_.size() < maximum_completed_chunks_ ||
+            return cancelled_ || failure_ || empty ||
+                   queued_units_ < maximum_queue_units_ ||
                    (key == expected && !completed_.contains(key));
         });
         if (failure_) {
             std::rethrow_exception(failure_);
         }
         if (cancelled_) {
-            return;
+            return false;
         }
         const auto [position, inserted] =
             completed_.emplace(key, std::move(chunk));
@@ -1248,34 +1604,53 @@ protected:
         if (!inserted) {
             fail("Duplicate ordered input chunk");
         }
+        queued_units_ += units;
+        if (empty) {
+            ++empty_shards_;
+        }
+        const bool ready =
+            key == std::pair{next_shard_to_consume_, next_chunk_to_consume_};
         lock.unlock();
-        completed_available_.notify_all();
+        if (empty) {
+            assignment_available_.notify_one();
+        }
+        if (ready) {
+            completed_available_.notify_one();
+        }
+        return true;
     }
 
+    void report_gate() const { gate_.report(); }
+
     void start_workers() {
-        const unsigned count = resources_.input_threads;
-        workers_.reserve(count);
-        for (unsigned worker = 0; worker < count; ++worker) {
-            workers_.emplace_back([this, worker] {
+        // Construction can fail before the derived destructor can stop us.
+        // Join here before its worker contexts and handles are destroyed.
+        const auto cancel = [this] {
+            {
+                std::lock_guard lock(mutex_);
+                if (!failure_) {
+                    failure_ = std::current_exception();
+                }
+                cancelled_ = true;
+            }
+            gate_.finish();
+            completed_available_.notify_all();
+            assignment_available_.notify_all();
+            chunk_slot_available_.notify_all();
+        };
+        threads::start_pool(
+            workers_, resources_.input_threads, "range", cancel,
+            [this, cancel](unsigned worker) {
                 try {
                     worker_loop(worker);
                 } catch (...) {
-                    {
-                        std::lock_guard lock(mutex_);
-                        if (!failure_) {
-                            failure_ = std::current_exception();
-                        }
-                        cancelled_ = true;
-                    }
-                    completed_available_.notify_all();
-                    assignment_available_.notify_all();
-                    chunk_slot_available_.notify_all();
+                    cancel();
                 }
             });
-        }
     }
 
     void stop_workers() noexcept {
+        gate_.finish();
         {
             std::lock_guard lock(mutex_);
             cancelled_ = true;
@@ -1289,8 +1664,12 @@ protected:
             }
         }
         workers_.clear();
-        workers_.clear();
     }
+
+    const bool compact_input_;
+
+    // Each worker writes its own counter. Read only after release_workers().
+    std::vector<std::size_t> projected_;
 
     virtual void read_shard(
         const ShardSpec& shard, unsigned worker) = 0;
@@ -1298,6 +1677,7 @@ protected:
 private:
     void worker_loop(unsigned worker) {
         while (true) {
+            gate_.admit(worker);
             ShardSpec shard;
             {
                 std::unique_lock lock(mutex_);
@@ -1306,7 +1686,7 @@ private:
                            (next_to_assign_ < shards_.size() &&
                             next_to_assign_ <
                                 next_shard_to_consume_ +
-                                    maximum_ahead_);
+                                    maximum_ahead_ + empty_shards_);
                 });
                 if (cancelled_) {
                     return;
@@ -1323,7 +1703,9 @@ private:
     std::vector<ShardSpec> shards_;
     ResourcePlan resources_;
     std::size_t maximum_ahead_;
-    std::size_t maximum_completed_chunks_;
+    std::size_t maximum_queue_units_;
+    ReaderGate gate_;
+    std::size_t queued_units_ = 0;
     std::vector<std::thread> workers_;
     std::mutex mutex_;
     std::condition_variable completed_available_;
@@ -1331,6 +1713,7 @@ private:
     std::condition_variable chunk_slot_available_;
     std::map<std::pair<std::size_t, std::size_t>, RecordChunk>
         completed_;
+    std::size_t empty_shards_ = 0;
     std::size_t next_to_assign_ = 0;
     std::size_t next_shard_to_consume_ = 0;
     std::size_t next_chunk_to_consume_ = 0;
@@ -1576,7 +1959,11 @@ private:
                 return;
             }
             context.line.l = 0;
-            if (kputsn(data, length, &context.line) < 0) {
+            if (!projected_.empty() &&
+                project_text({data, length}, context.header.get(),
+                              context.line)) {
+                ++projected_[worker];
+            } else if (kputsn(data, length, &context.line) < 0) {
                 fail("Could not allocate plain VCF parse buffer");
             }
             RecordPtr record(bcf_init());
@@ -1656,7 +2043,9 @@ private:
 };
 
 struct IndexedLayout {
-    bool bcf = false;
+    ResourcePlan resources;
+    IndexPtr bcf_index;
+    TbxPtr tbx_index;
     std::vector<ShardSpec> shards;
 };
 
@@ -1680,10 +2069,11 @@ struct IndexedContig {
 
 std::vector<IndexedContig> indexed_contigs(
     const SourceOptions& options, bcf_hdr_t* header,
-    bool is_bcf) {
+    bool is_bcf, IndexedLayout& layout) {
     std::vector<IndexedContig> result;
     if (is_bcf) {
-        IndexPtr index(bcf_index_load2(
+        auto& index = layout.bcf_index;
+        index.reset(bcf_index_load2(
             options.path.c_str(),
             options.index_path.c_str()));
         if (!index) {
@@ -1712,7 +2102,8 @@ std::vector<IndexedContig> indexed_contigs(
         return result;
     }
 
-    TbxPtr index(tbx_index_load2(
+    auto& index = layout.tbx_index;
+    index.reset(tbx_index_load2(
         options.path.c_str(), options.index_path.c_str()));
     if (!index) {
         fail(
@@ -1751,19 +2142,56 @@ std::vector<IndexedContig> indexed_contigs(
     return result;
 }
 
+// Estimate the occupied prefix from in-memory index chunks. A coarse
+// bin, a long interval or stale metadata can distort the estimate. It
+// affects only the spacing of cuts, never the last owned coordinate.
+constexpr hts_pos_t kTabixTile = density::tile;
+
+template<typename Index>
+hts_pos_t indexed_prefix(Index* index, int tid, hts_pos_t length) {
+    hts_pos_t lo = 0;
+    hts_pos_t hi = 1 + (length - 1) / kTabixTile;
+    while (hi - lo > 1) {
+        const auto mid = lo + (hi - lo) / 2;
+        IteratorPtr probe(density::query(index, tid, mid * kTabixTile, length));
+        if (!probe) {
+            return length;
+        }
+        if (probe->n_off > 0 && !probe->finished) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    return std::min(length, hi * kTabixTile);
+}
+
 IndexedLayout build_indexed_layout(
     const SourceOptions& options, bcf_hdr_t* header,
-    const htsFormat& format, unsigned input_threads) {
+    const htsFormat& format, ResourcePlan resources, bool sample_filter) {
     IndexedLayout layout;
-    layout.bcf = format.format == bcf;
-    if (!layout.bcf && format.format != vcf) {
+    layout.resources = resources;
+    const unsigned input_threads = resources.input_threads;
+    if (format.format != bcf && format.format != vcf) {
         fail("Indexed regions require VCF or BCF input");
     }
     const auto contigs =
-        indexed_contigs(options, header, layout.bcf);
+        indexed_contigs(options, header, format.format == bcf, layout);
     if (contigs.empty()) {
         return layout;
     }
+
+    // A small indexed LD query may have far fewer records than a full
+    // chromosome. Only use density for scheduling, never for ownership.
+    const bool ld_region = options.project_ld_gt && format.format == vcf &&
+        options.selected_contigs.size() == 1 && contigs.size() == 1 &&
+        contigs.front().length != HTS_POS_MAX &&
+        contigs.front().mapped_records > 0;
+    const bool adaptive_ld = ld_region && input_threads >= 24 &&
+        !std::getenv("VCFTOOLS_NG_TEST_INPUT_THREADS");
+    const auto ld_shard_records = ld_region
+        ? stage_thread_override("VCFTOOLS_NG_TEST_LD_SHARD_RECORDS")
+        : std::nullopt;
 
     hts_pos_t known_total_length = 0;
     std::uint64_t known_total_records = 0;
@@ -1799,6 +2227,9 @@ IndexedLayout build_indexed_layout(
                 std::max(1u, input_threads)) *
                 8));
 
+    std::size_t probes = std::getenv("VCFTOOLS_NG_TEST_UNIFORM")
+        ? 0 : density::max_probes;
+    std::size_t balanced = 0;
     for (const auto& contig : contigs) {
         hts_pos_t begin =
             options.start_position >= 1
@@ -1812,7 +2243,12 @@ IndexedLayout build_indexed_layout(
                 ? contig.length
                 : options.end_position;
         if (end <= begin) {
-            continue;
+            if (!open_ended) {
+                continue;
+            }
+            // Length is a partitioning hint. POS=N+1 is a valid telomeric
+            // record and may be the very first site requested by --from-bp.
+            end = HTS_POS_MAX;
         }
         if (end == HTS_POS_MAX) {
             layout.shards.push_back(ShardSpec{
@@ -1854,6 +2290,11 @@ IndexedLayout build_indexed_layout(
             windows = std::max<std::size_t>(
                 1, std::max(
                        record_windows, balancing_windows));
+            if (adaptive_ld || ld_shard_records) {
+                const std::uint64_t target = ld_shard_records.value_or(1024);
+                windows = static_cast<std::size_t>(std::min<std::uint64_t>(
+                    kMaximumShards, 1 + (records_in_span - 1) / target));
+            }
         } else if (known_total_length > 0) {
             windows = std::max<std::size_t>(
                 1, static_cast<std::size_t>(
@@ -1862,6 +2303,42 @@ IndexedLayout build_indexed_layout(
                         static_cast<long double>(span)) /
                        static_cast<long double>(
                            known_total_length)));
+        }
+        const bool block_scan = options.bcf_site_stats && layout.bcf_index;
+        if ((block_scan || (sample_filter && layout.tbx_index)) && open_ended &&
+            begin == 0 && windows > 1 && contig.mapped_records) {
+            // Tile bounds and virtual offsets guide scheduling only.
+            // The final interval always owns the complete remaining tail.
+            const auto plan_windows = [&](auto* idx) {
+                end = indexed_prefix(idx, contig.index_tid, end);
+                const std::size_t target = block_scan ? 512 : 1024;
+                windows = std::min<std::size_t>(
+                    windows, 1 + (contig.mapped_records - 1) / target);
+                windows = std::min<std::size_t>(windows, 1 + (end - 1) / kTabixTile);
+                return density::starts(idx, contig.index_tid, end, windows, probes, block_scan);
+            };
+            const auto starts = block_scan ? plan_windows(layout.bcf_index.get())
+                                          : plan_windows(layout.tbx_index.get());
+            const auto tiles = 1 + (end - 1) / kTabixTile;
+            if (!starts.empty()) {
+                ++balanced;
+                windows = starts.size();
+            }
+            const auto cut = [&](std::size_t n) {
+                return starts.empty()
+                    ? static_cast<hts_pos_t>(tiles * n / windows) * kTabixTile
+                    : starts[n];
+            };
+            for (std::size_t i = 0; i < windows; ++i) {
+                layout.shards.push_back(ShardSpec{
+                    .ordinal = layout.shards.size(),
+                    .rid = contig.rid,
+                    .index_tid = contig.index_tid,
+                    .position_begin = cut(i),
+                    .position_end = i + 1 == windows ? HTS_POS_MAX : cut(i + 1),
+                });
+            }
+            continue;
         }
         windows = std::min<std::size_t>(
             windows, static_cast<std::size_t>(span));
@@ -1886,21 +2363,160 @@ IndexedLayout build_indexed_layout(
             start = stop;
         }
     }
+    if (sample_filter || options.bcf_site_stats) {
+        std::cerr << "Density-balanced contigs: " << balanced << '\n';
+    }
+    if (options.bcf_site_stats) {
+        // Do not launch every logical CPU for a file with few windows.
+        // Keep enough independent windows per reader to amortize start-up.
+        const auto windows = std::max<std::size_t>(1, layout.shards.size());
+        const auto readers = std::min(windows, std::max<std::size_t>(4, (windows + 7) / 8));
+        layout.resources.input_threads = std::min(input_threads, static_cast<unsigned>(readers));
+    }
+    // Aim for eight windows per reader. Limit competing decoders and
+    // compute wakeups once ordered output becomes the limiting stage.
+    if (sample_filter && !std::getenv("VCFTOOLS_NG_TEST_INPUT_THREADS")) {
+        const auto windows = std::max<std::size_t>(1, layout.shards.size());
+        const auto readers = std::clamp<std::size_t>((windows + 7) / 8, 4, 72);
+        layout.resources.input_threads = std::min(input_threads,
+            static_cast<unsigned>(std::min(windows, readers)));
+        layout.resources.compute_threads = std::min(
+            resources.compute_threads,
+            std::clamp((layout.resources.input_threads + 4) / 5, 4u, 12u));
+    }
+    if (adaptive_ld) {
+        // Allocate file handles and writable parser headers only for useful
+        // readers. Prefer two windows per reader to balance uneven density.
+        const auto windows = std::max<std::size_t>(1, layout.shards.size());
+        const auto readers = std::clamp<std::size_t>(
+            (windows + 1) / 2, 4, 56);
+        layout.resources.input_threads = std::min(
+            input_threads,
+            static_cast<unsigned>(std::min(windows, readers)));
+        layout.resources.compute_threads = std::min(
+            resources.compute_threads, 1 + layout.resources.input_threads / 4);
+    }
     return layout;
 }
+
+// Narrow the calling thread's existing budget before spawning readers,
+// compute workers and the committer. Restore it on fallback or teardown.
+class SampleAffinity {
+public:
+    void configure(const ResourcePlan& plan, unsigned output_workers) {
+#if defined(__linux__)
+        const auto* policy = std::getenv("VCFTOOLS_NG_CPU_PLACEMENT");
+        const auto active = plan.input_threads + plan.compute_threads + output_workers + 2;
+        if ((policy && std::string_view(policy) != "auto") ||
+            plan.total_threads < 32 || active >= plan.total_threads ||
+            sched_getaffinity(0, sizeof(original_), &original_) != 0) {
+            return;
+        }
+        std::vector<unsigned> allowed;
+        for (unsigned i = 0; i < CPU_SETSIZE; ++i) {
+            if (CPU_ISSET(i, &original_)) {
+                allowed.push_back(i);
+            }
+        }
+        const auto cores = balanced_cpus(allowed, allowed.size(), active);
+        if (cores.size() >= allowed.size() || cores.size() < active) {
+            return;
+        }
+        cpu_set_t mask;
+        CPU_ZERO(&mask);
+        for (unsigned cpu : cores) {
+            CPU_SET(cpu, &mask);
+        }
+        if (sched_setaffinity(0, sizeof(mask), &mask) == 0) {
+            changed_ = true;
+            std::cerr << "Indexed sample physical CPUs: " << cores.size() << '\n';
+        }
+#else
+        (void)plan;
+        (void)output_workers;
+#endif
+    }
+
+    ~SampleAffinity() {
+#if defined(__linux__)
+        if (changed_) {
+            (void)sched_setaffinity(0, sizeof(original_), &original_);
+        }
+#endif
+    }
+
+private:
+#if defined(__linux__)
+    cpu_set_t original_{};
+    bool changed_ = false;
+#endif
+};
 
 class IndexedRegionSource final : public ParallelShardSource {
 public:
     IndexedRegionSource(
         const SourceOptions& options, HeaderPtr header,
-        const htsFormat& format, ResourcePlan resources)
+        const htsFormat& format, ResourcePlan resources, TextSelection selection)
         : IndexedRegionSource(
               options,
               duplicate_header(header.get()),
-              resources,
               build_indexed_layout(
-                  options, header.get(), format,
-                  resources.input_threads)) {}
+                  options, header.get(), format, resources, selection.sample_filter),
+              std::move(selection)) {}
+
+    bool uses_blocks() const noexcept override {
+        return options().bcf_site_stats;
+    }
+
+    void run_blocks(const BlockFactory& factory) override {
+        factory_ = &factory;
+        try {
+            start_workers();
+            // These shards only publish blocks. The ordinary queue drains
+            // and commits them in order without returning any raw records.
+            if (!next_batch(1).empty()) {
+                fail("Unexpected raw record in indexed BCF block scan");
+            }
+        } catch (...) {
+            stop_workers();
+            factory_ = nullptr;
+            throw;
+        }
+        stop_workers();
+        factory_ = nullptr;
+        report_gate();
+    }
+
+    bool projects_samples() const noexcept override {
+        return selection_.subset_header != nullptr;
+    }
+
+    void recycle_records(std::vector<RecordPtr>& records) override {
+        if (selection_.sample_filter && !records.empty()) {
+            // The committer owns the batch after all its slices finish.
+            // Transfer ownership in bulk; never return a live record.
+            std::lock_guard lock(recycle_mutex_);
+            if (records.size() <= 32768 - recycled_.size()) {
+                for (auto& record : records) {
+                    recycled_.push_back(std::move(record));
+                }
+            }
+        }
+    }
+
+    SelectionCounts selection_counts() const noexcept override {
+        SelectionCounts total;
+        for (const auto& context : contexts_) {
+            total.rejected_positions += context.counts.rejected_positions;
+            total.projected_samples += context.counts.projected_samples;
+        }
+        for (auto n : shard_rows_) {
+            total.largest_shard = std::max(total.largest_shard, n);
+            total.empty_shards += n == 0;
+            total.shard_squares += static_cast<long double>(n) * n;
+        }
+        return total;
+    }
 
     ~IndexedRegionSource() override {
         stop_workers();
@@ -1912,7 +2528,7 @@ public:
 
     std::string description() const override {
         const std::string adapter =
-            is_bcf_
+            bcf_index_
                 ? "BCF CSI ordered regions"
                 : "BGZF VCF TBI/CSI ordered regions";
         return adapter + " via " + options().index_path +
@@ -1922,38 +2538,36 @@ public:
 private:
     IndexedRegionSource(
         const SourceOptions& options, HeaderPtr header,
-        ResourcePlan resources,
-        IndexedLayout layout)
+        IndexedLayout layout, TextSelection&& selection)
         : ParallelShardSource(
               options, std::move(header),
-              std::move(layout.shards), resources),
-          is_bcf_(layout.bcf) {
-        contexts_.resize(std::max(1u, resources.input_threads));
+              std::move(layout.shards), layout.resources, selection.active()),
+          selection_(std::move(selection)),
+          bcf_index_(std::move(layout.bcf_index)),
+          tbx_index_(std::move(layout.tbx_index)) {
+        // Reuse the index that supplied the layout. Queries have private
+        // iterators and only look up already loaded contig names. As in
+        // the fused indexed reader, no worker modifies the index.
+        contexts_.resize(std::max(1u, layout.resources.input_threads));
+        if (uses_blocks()) {
+            // The callback depends on the validated sample map and outputs.
+            // Delay worker launch until their owners have been constructed.
+            return;
+        }
         for (auto& context : contexts_) {
             context.input = open_input(options.path);
-            context.header =
-                read_header(context.input.get(), options.path);
-            if (is_bcf_) {
-                context.bcf_index.reset(
-                    bcf_index_load2(
-                        options.path.c_str(),
-                        options.index_path.c_str()));
-                if (!context.bcf_index) {
-                    fail(
-                        "Could not load selected BCF CSI index: " +
-                        options.index_path);
-                }
-            } else {
-                context.tbx_index.reset(
-                    tbx_index_load2(
-                        options.path.c_str(),
-                        options.index_path.c_str()));
-                if (!context.tbx_index) {
-                    fail(
-                        "Could not load selected VCF TBI/CSI index: " +
-                        options.index_path);
-                }
+            // A fresh VCF header read can implicitly reload the tabix
+            // index. Each text parser needs its own writable header.
+            context.header = bcf_index_
+                ? read_header(context.input.get(), options.path)
+                : duplicate_header(this->header());
+            if (projects_samples()) {
+                context.subset = duplicate_header(selection_.subset_header);
             }
+        }
+        if (selection_.sample_filter) {
+            shard_rows_.resize(planned_shards());
+            affinity_.configure(layout.resources, options.output_workers);
         }
         start_workers();
     }
@@ -1961,41 +2575,104 @@ private:
     struct WorkerContext {
         HtsFilePtr input;
         HeaderPtr header;
-        IndexPtr bcf_index;
-        TbxPtr tbx_index;
-        kstring_t line{0, 0, nullptr};
-
-        WorkerContext() = default;
-        WorkerContext(WorkerContext&& other) noexcept
-            : input(std::move(other.input)),
-              header(std::move(other.header)),
-              bcf_index(std::move(other.bcf_index)),
-              tbx_index(std::move(other.tbx_index)),
-              line(other.line) {
-            other.line = {0, 0, nullptr};
-        }
-        WorkerContext& operator=(WorkerContext&& other) noexcept {
-            if (this != &other) {
-                std::free(line.s);
-                input = std::move(other.input);
-                header = std::move(other.header);
-                bcf_index = std::move(other.bcf_index);
-                tbx_index = std::move(other.tbx_index);
-                line = other.line;
-                other.line = {0, 0, nullptr};
-            }
-            return *this;
-        }
-        WorkerContext(const WorkerContext&) = delete;
-        WorkerContext& operator=(const WorkerContext&) = delete;
-        ~WorkerContext() {
-            std::free(line.s);
-        }
+        HeaderPtr subset;
+        KStringBuffer buffer;
+        SelectionCounts counts;
+        std::vector<RecordPtr> spare;
+        unsigned until_refill = 0;
+        RecordPtr current;
     };
+
+    void read_blocks(const ShardSpec& shard, unsigned worker, WorkerContext& context) {
+        // The validated CSI addresses the compressed stream directly.
+        // bcf_itr_next does not depend on a per-handle header or subset.
+        if (!context.input) {
+            context.input = open_input(options().path);
+            context.current.reset(bcf_init());
+            if (!context.current) {
+                fail("Could not allocate BCF statistics record");
+            }
+        }
+        IteratorPtr iterator(bcf_itr_queryi(
+            bcf_index_.get(), shard.index_tid, shard.position_begin, shard.position_end));
+        if (!iterator) {
+            fail("Could not query BCF statistics shard " + std::to_string(shard.ordinal));
+        }
+        RecordChunk chunk;
+        chunk.shard_ordinal = shard.ordinal;
+        const auto target = std::clamp<std::size_t>(options().target_batch_records, 256, 4096);
+        auto* record = context.current.get();
+        std::size_t count = 0;
+        std::size_t ordinal = 0;
+        int status = 0;
+        while ((status = bcf_itr_next(context.input.get(), iterator.get(), record)) >= 0) {
+            if (record->rid != shard.rid || record->pos < shard.position_begin ||
+                record->pos >= shard.position_end) {
+                continue;
+            }
+            if (!chunk.block) {
+                chunk.block = (*factory_)(worker);
+            }
+            ++count;
+            // Account for the text actually handed to the queue. A single
+            // large allele can exceed the target even with a one-row block.
+            const auto bytes = chunk.block->append(record);
+            chunk.compact_record_bytes = std::max<std::size_t>(1, bytes);
+            if (bytes >= kMib || count == target) {
+                if (!publish_chunk(std::move(chunk))) {
+                    return;
+                }
+                chunk = RecordChunk{};
+                chunk.shard_ordinal = shard.ordinal;
+                chunk.chunk_ordinal = ++ordinal;
+                count = 0;
+            }
+        }
+        if (status < -1) {
+            fail("HTSlib failed while reading indexed BCF shard " + std::to_string(shard.ordinal));
+        }
+        chunk.final = true;
+        if (!chunk.block) {
+            chunk.compact_record_bytes = 1;
+        }
+        publish_chunk(std::move(chunk));
+    }
+
+    // vcf_parse1 clears the record while retaining its storage. Fetch
+    // small blocks per reader and back off on a miss during initial fill.
+    RecordPtr acquire_record(WorkerContext& context) {
+        if (selection_.sample_filter) {
+            if (context.spare.empty() && !context.until_refill) {
+                std::lock_guard lock(recycle_mutex_);
+                if (!recycled_.empty()) {
+                    const auto count = std::min<std::size_t>(256, recycled_.size());
+                    context.spare.resize(count);
+                    const auto offset = recycled_.size() - count;
+                    std::move(recycled_.begin() + offset, recycled_.end(),
+                              context.spare.begin());
+                    recycled_.resize(offset);
+                } else {
+                    context.until_refill = 128;
+                }
+            }
+            if (!context.spare.empty()) {
+                auto record = std::move(context.spare.back());
+                context.spare.pop_back();
+                return record;
+            }
+            --context.until_refill;
+        }
+        return RecordPtr(bcf_init());
+    }
 
     void read_shard(
         const ShardSpec& shard, unsigned worker) override {
         auto& context = contexts_[worker];
+        if (factory_) {
+            read_blocks(shard, worker, context);
+            return;
+        }
+        const auto rejected = context.counts.rejected_positions;
         const std::size_t record_target = chunk_record_target();
         std::size_t chunk_ordinal = 0;
         RecordChunk chunk{
@@ -2006,6 +2683,10 @@ private:
         };
         chunk.records.reserve(record_target);
         auto emit_record = [&](RecordPtr record) {
+            if (compact_input_) {
+                chunk.compact_record_bytes +=
+                    sizeof(bcf1_t) + record->shared.m + record->indiv.m;
+            }
             chunk.records.push_back(std::move(record));
             if (chunk.records.size() == record_target) {
                 publish_chunk(std::move(chunk));
@@ -2018,9 +2699,9 @@ private:
                 chunk.records.reserve(record_target);
             }
         };
-        if (is_bcf_) {
+        if (bcf_index_) {
             IteratorPtr iterator(bcf_itr_queryi(
-                context.bcf_index.get(), shard.index_tid,
+                bcf_index_.get(), shard.index_tid,
                 shard.position_begin, shard.position_end));
             if (!iterator) {
                 fail(
@@ -2051,31 +2732,84 @@ private:
             }
         } else {
             IteratorPtr iterator(tbx_itr_queryi(
-                context.tbx_index.get(), shard.index_tid,
+                tbx_index_.get(), shard.index_tid,
                 shard.position_begin, shard.position_end));
             if (!iterator) {
                 fail(
                     "Could not query VCF indexed shard " +
                     std::to_string(shard.ordinal));
             }
+            auto& line = context.buffer.value;
+            KStringBuffer compact;
+            RecordPtr record;
+            const auto owned = [&] {
+                return record->rid == shard.rid &&
+                       record->pos >= shard.position_begin &&
+                       record->pos < shard.position_end;
+            };
+            const auto parse = [&](kstring_t& text, bcf_hdr_t* header) {
+                if (vcf_parse1(&text, header, record.get()) != 0) {
+                    fail("Could not parse indexed VCF record in shard " +
+                         std::to_string(shard.ordinal));
+                }
+            };
             int status = 0;
             while ((status = tbx_itr_next(
-                        context.input.get(), context.tbx_index.get(),
-                        iterator.get(), &context.line)) >= 0) {
-                RecordPtr record(bcf_init());
-                if (!record ||
-                    vcf_parse1(
-                        &context.line, context.header.get(),
-                        record.get()) != 0) {
-                    fail(
-                        "Could not parse indexed VCF record in shard " +
-                        std::to_string(shard.ordinal));
+                        context.input.get(), tbx_index_.get(),
+                        iterator.get(), &line)) >= 0) {
+                if (!record) {
+                    record = acquire_record(context);
+                    if (!record) {
+                        fail("Could not allocate indexed VCF record");
+                    }
                 }
-                if (record->rid == shard.rid &&
-                    record->pos >= shard.position_begin &&
-                    record->pos < shard.position_end) {
-                    emit_record(std::move(record));
+                const std::string_view text(line.s, line.l);
+                auto* header = context.header.get();
+                // Tabix coordinates are a hint. Check the parsed POS and
+                // shard ownership before dropping or counting any row.
+                if (selection_.keep_position &&
+                    !selection_.keep_position(shard.rid, iterator->curr_beg) &&
+                    project_text<Projection::fixed_columns>(
+                        text, header, compact.value)) {
+                    record->max_unpack = BCF_UN_INFO;
+                    parse(compact.value, header);
+                    record->max_unpack = 0;
+                    if (!owned()) {
+                        continue;
+                    }
+                    if (!selection_.keep_position(record->rid, record->pos)) {
+                        ++context.counts.rejected_positions;
+                        continue;
+                    }
                 }
+                const bool gt = !projected_.empty() &&
+                    project_text(text, header, compact.value);
+                const bool subset = context.subset &&
+                    (selection_.statistics
+                         ? project_text<Projection::statistics>(
+                               text, header, compact.value, selection_.samples,
+                               selection_.need_dp, selection_.need_gq)
+                         : selection_.wide
+                         ? project_text<Projection::wide>(
+                               text, header, compact.value, selection_.samples)
+                         : project_text<Projection::samples>(
+                               text, header, compact.value, selection_.samples));
+                parse(gt || subset ? compact.value : line,
+                      subset ? context.subset.get() : header);
+                if (!owned()) {
+                    continue;
+                }
+                if (gt) {
+                    ++projected_[worker];
+                } else if (subset) {
+                    ++context.counts.projected_samples;
+                } else if (context.subset &&
+                           bcf_subset(context.subset.get(), record.get(),
+                                      static_cast<int>(selection_.samples.size()),
+                                      selection_.samples.data()) != 0) {
+                    fail("Could not subset indexed VCF record samples");
+                }
+                emit_record(std::move(record));
             }
             if (status < -1) {
                 fail(
@@ -2083,11 +2817,23 @@ private:
                     std::to_string(shard.ordinal));
             }
         }
+        if (!shard_rows_.empty()) {
+            // Each shard has one writer. Read only after all workers join.
+            shard_rows_[shard.ordinal] = chunk_ordinal * record_target +
+                chunk.records.size() + (context.counts.rejected_positions - rejected);
+        }
         chunk.final = true;
         publish_chunk(std::move(chunk));
     }
 
-    bool is_bcf_;
+    SampleAffinity affinity_;
+    std::vector<std::size_t> shard_rows_;
+    std::mutex recycle_mutex_;
+    std::vector<RecordPtr> recycled_;
+    TextSelection selection_;
+    IndexPtr bcf_index_;
+    TbxPtr tbx_index_;
+    const BlockFactory* factory_ = nullptr;
     std::vector<WorkerContext> contexts_;
 };
 
@@ -2175,6 +2921,36 @@ void RecordDeleter::operator()(bcf1_t* record) const noexcept {
     }
 }
 
+void for_each_position(
+    const std::string& path,
+    const std::function<void(const std::string&, int)>& visit) {
+    if (path.empty()) {
+        return;
+    }
+    HtsFilePtr file(hts_open(path.c_str(), "r"));
+    if (!file) {
+        fail("Could not open positions file: " + path);
+    }
+    KStringBuffer buffer;
+    auto& line = buffer.value;
+    int status = 0;
+    while ((status = hts_getline(file.get(), '\n', &line)) >= 0) {
+        if (line.l == 0 || line.s[0] == '#') {
+            continue;
+        }
+        std::istringstream fields(std::string(line.s, line.l));
+        std::string chromosome;
+        int position = 0;
+        if (!(fields >> chromosome >> position)) {
+            fail("Invalid positions line in " + path);
+        }
+        visit(chromosome, position);
+    }
+    if (status < -1) {
+        fail("Could not completely read positions file: " + path);
+    }
+}
+
 AvailableThreads detect_available_threads() {
     if (const char* injected =
             std::getenv("VCFTOOLS_NG_TEST_AVAILABLE_THREADS");
@@ -2220,43 +2996,7 @@ AvailableThreads detect_available_threads() {
         }
     }
 
-    const auto quota_limit = []() -> std::optional<unsigned> {
-        const auto cpu_count_from_quota = [](
-            unsigned long long quota,
-            unsigned long long period) -> unsigned {
-            const unsigned long long quotient =
-                quota / period + (quota % period != 0 ? 1ULL : 0ULL);
-            return static_cast<unsigned>(std::clamp<unsigned long long>(
-                quotient, 1ULL,
-                std::numeric_limits<unsigned>::max()));
-        };
-        {
-            std::ifstream input("/sys/fs/cgroup/cpu.max");
-            std::string quota;
-            unsigned long long period = 0;
-            if (input >> quota >> period && quota != "max" && period > 0) {
-                char* end = nullptr;
-                const unsigned long long value =
-                    std::strtoull(quota.c_str(), &end, 10);
-                if (end != quota.c_str() && *end == '\0' && value > 0) {
-                    return cpu_count_from_quota(value, period);
-                }
-            }
-        }
-        std::ifstream quota_input(
-            "/sys/fs/cgroup/cpu/cpu.cfs_quota_us");
-        std::ifstream period_input(
-            "/sys/fs/cgroup/cpu/cpu.cfs_period_us");
-        long long quota = -1;
-        unsigned long long period = 0;
-        if (quota_input >> quota && period_input >> period &&
-            quota > 0 && period > 0) {
-            return cpu_count_from_quota(
-                static_cast<unsigned long long>(quota), period);
-        }
-        return std::nullopt;
-    }();
-    if (quota_limit.has_value()) {
+    if (const auto quota_limit = cpu_quota::detect()) {
         limits.push_back({*quota_limit, "cgroup CPU quota"});
     }
 #endif
@@ -2271,7 +3011,7 @@ AvailableThreads detect_available_threads() {
         });
 }
 
-void enforce_cpu_budget(unsigned maximum_cpus) {
+void enforce_cpu_budget(unsigned maximum_cpus, const std::vector<unsigned>& selected) {
 #if defined(__linux__)
     maximum_cpus = std::max(1u, maximum_cpus);
     long configured = sysconf(_SC_NPROCESSORS_CONF);
@@ -2297,15 +3037,49 @@ void enforce_cpu_budget(unsigned maximum_cpus) {
             "Could not read CPU affinity for --threads enforcement: " +
             std::string(std::strerror(errno)));
     }
-    unsigned selected = 0;
-    for (std::size_t cpu = 0; cpu < capacity && selected < maximum_cpus;
-         ++cpu) {
+    std::vector<unsigned> allowed;
+    for (std::size_t cpu = 0; cpu < capacity; ++cpu) {
         if (CPU_ISSET_S(cpu, bytes, current)) {
-            CPU_SET_S(cpu, bytes, limited);
-            ++selected;
+            allowed.push_back(static_cast<unsigned>(cpu));
         }
     }
-    if (selected == 0 ||
+    const char* policy = std::getenv("VCFTOOLS_NG_CPU_PLACEMENT");
+    const std::string_view mode = policy ? policy : "auto";
+    if (mode != "auto" && mode != "compact" && mode != "balanced") {
+        CPU_FREE(current);
+        CPU_FREE(limited);
+        fail("VCFTOOLS_NG_CPU_PLACEMENT must be auto, compact or balanced");
+    }
+    const bool balance = mode == "balanced";
+    if (!selected.empty() && selected.size() == maximum_cpus &&
+        std::includes(allowed.begin(), allowed.end(), selected.begin(), selected.end())) {
+        allowed = selected;
+    } else if (allowed.size() > maximum_cpus) {
+        if (balance) {
+            allowed = balanced_cpus(allowed, maximum_cpus);
+        } else {
+            allowed.resize(maximum_cpus);
+        }
+    }
+    for (unsigned cpu : allowed) {
+        CPU_SET_S(cpu, bytes, limited);
+    }
+    if (!selected.empty()) {
+        std::cerr << "CPU allocation: ";
+        for (std::size_t i = 0; i < allowed.size(); ++i) {
+            const auto first = allowed[i];
+            std::cerr << (i ? "," : "") << first;
+            while (i + 1 < allowed.size() && allowed[i + 1] == allowed[i] + 1) {
+                ++i;
+            }
+            if (first != allowed[i]) {
+                std::cerr << '-' << allowed[i];
+            }
+        }
+        std::cerr << '\n';
+    }
+    std::cerr << "CPU placement: " << mode << '\n';
+    if (allowed.empty() ||
         sched_setaffinity(0, bytes, limited) != 0) {
         const std::string detail = std::strerror(errno);
         CPU_FREE(current);
@@ -2316,6 +3090,7 @@ void enforce_cpu_budget(unsigned maximum_cpus) {
     CPU_FREE(limited);
 #else
     (void)maximum_cpus;
+    (void)selected;
 #endif
 }
 
@@ -2474,7 +3249,8 @@ std::string prepare_variant_index(const SourceOptions& options) {
 }
 
 std::unique_ptr<OrderedShardSource> make_ordered_source(
-    const SourceOptions& options) {
+    const SourceOptions& options,
+    const std::function<TextSelection(bcf_hdr_t*)>& prepare_selection) {
     SourceOptions prepared = options;
     auto inspection = open_input(options.path);
     const htsFormat* format_pointer =
@@ -2699,9 +3475,27 @@ std::unique_ptr<OrderedShardSource> make_ordered_source(
                 options.total_threads, true, false,
                 format.format == vcf, rotational,
                 page_cache_prefetched);
+        if (prepared.bcf_site_stats) {
+            if (format.format != bcf || options.total_threads < 4 ||
+                (rotational.value_or(false) && !page_cache_prefetched) ||
+                std::getenv("VCFTOOLS_NG_TEST_INPUT_THREADS") ||
+                std::getenv("VCFTOOLS_NG_TEST_COMPUTE_THREADS")) {
+                prepared.bcf_site_stats = false;
+            } else {
+                resources.input_threads = descriptor_limited_input_threads(
+                    options.total_threads - 1);
+                resources.compute_threads = 0;
+            }
+        }
+        // Invalid user selectors are not backend initialization failures.
+        TextSelection selection;
+        if (prepare_selection && format.format == vcf && !options.project_ld_gt) {
+            selection = prepare_selection(header.get());
+        }
         try {
             auto source = std::make_unique<IndexedRegionSource>(
-                prepared, std::move(header), format, resources);
+                prepared, std::move(header), format, resources,
+                std::move(selection));
             std::cerr
                 << "Selected backend: indexed-regions\n"
                 << "Index used: yes\n";

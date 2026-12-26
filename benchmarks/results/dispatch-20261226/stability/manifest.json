@@ -1,0 +1,274 @@
+{
+  "utc": "2026-12-26T15:34:58.656343+00:00",
+  "suite": "stability",
+  "plan": {
+    "bcf-auto": {
+      "inputs": [
+        "bcf"
+      ],
+      "requests": [
+        0
+      ],
+      "spacing_ms": 0
+    },
+    "bcf-48": {
+      "inputs": [
+        "bcf"
+      ],
+      "requests": [
+        48
+      ],
+      "spacing_ms": 0
+    },
+    "bcf-64": {
+      "inputs": [
+        "bcf"
+      ],
+      "requests": [
+        64
+      ],
+      "spacing_ms": 0
+    },
+    "bcf-96": {
+      "inputs": [
+        "bcf"
+      ],
+      "requests": [
+        96
+      ],
+      "spacing_ms": 0
+    },
+    "bcf-128": {
+      "inputs": [
+        "bcf"
+      ],
+      "requests": [
+        128
+      ],
+      "spacing_ms": 0
+    },
+    "bcf-192": {
+      "inputs": [
+        "bcf"
+      ],
+      "requests": [
+        192
+      ],
+      "spacing_ms": 0
+    },
+    "large-bcf-auto": {
+      "inputs": [
+        "large-bcf"
+      ],
+      "requests": [
+        0
+      ],
+      "spacing_ms": 0
+    },
+    "large-bcf-48": {
+      "inputs": [
+        "large-bcf"
+      ],
+      "requests": [
+        48
+      ],
+      "spacing_ms": 0
+    },
+    "large-bcf-64": {
+      "inputs": [
+        "large-bcf"
+      ],
+      "requests": [
+        64
+      ],
+      "spacing_ms": 0
+    },
+    "large-bcf-96": {
+      "inputs": [
+        "large-bcf"
+      ],
+      "requests": [
+        96
+      ],
+      "spacing_ms": 0
+    },
+    "large-bcf-128": {
+      "inputs": [
+        "large-bcf"
+      ],
+      "requests": [
+        128
+      ],
+      "spacing_ms": 0
+    },
+    "large-bcf-192": {
+      "inputs": [
+        "large-bcf"
+      ],
+      "requests": [
+        192
+      ],
+      "spacing_ms": 0
+    },
+    "chr1-auto": {
+      "inputs": [
+        "chr1"
+      ],
+      "requests": [
+        0
+      ],
+      "spacing_ms": 0
+    },
+    "chr1-48": {
+      "inputs": [
+        "chr1"
+      ],
+      "requests": [
+        48
+      ],
+      "spacing_ms": 0
+    },
+    "chr1-64": {
+      "inputs": [
+        "chr1"
+      ],
+      "requests": [
+        64
+      ],
+      "spacing_ms": 0
+    },
+    "chr1-96": {
+      "inputs": [
+        "chr1"
+      ],
+      "requests": [
+        96
+      ],
+      "spacing_ms": 0
+    },
+    "chr1-128": {
+      "inputs": [
+        "chr1"
+      ],
+      "requests": [
+        128
+      ],
+      "spacing_ms": 0
+    },
+    "chr1-192": {
+      "inputs": [
+        "chr1"
+      ],
+      "requests": [
+        192
+      ],
+      "spacing_ms": 0
+    },
+    "chr3-auto": {
+      "inputs": [
+        "chr3"
+      ],
+      "requests": [
+        0
+      ],
+      "spacing_ms": 0
+    },
+    "chr3-48": {
+      "inputs": [
+        "chr3"
+      ],
+      "requests": [
+        48
+      ],
+      "spacing_ms": 0
+    },
+    "chr3-64": {
+      "inputs": [
+        "chr3"
+      ],
+      "requests": [
+        64
+      ],
+      "spacing_ms": 0
+    },
+    "chr3-96": {
+      "inputs": [
+        "chr3"
+      ],
+      "requests": [
+        96
+      ],
+      "spacing_ms": 0
+    },
+    "chr3-128": {
+      "inputs": [
+        "chr3"
+      ],
+      "requests": [
+        128
+      ],
+      "spacing_ms": 0
+    },
+    "chr3-192": {
+      "inputs": [
+        "chr3"
+      ],
+      "requests": [
+        192
+      ],
+      "spacing_ms": 0
+    }
+  },
+  "options": [
+    "--freq",
+    "--counts",
+    "--site-depth",
+    "--site-mean-depth",
+    "--missing-site"
+  ],
+  "rounds": 11,
+  "runner": "9a302b822b72fbcf8cab228f7cba6c8a1568143d8374fff8dd07e55e6ddcfcab",
+  "binaries": {
+    "candidate": "aef302cb5088d25fb873c50d314a2b938d56ed5bd9006947fbba84cd387fa2ff"
+  },
+  "cpus": "0-191",
+  "expected": {
+    "bcf": {
+      "frq": "3cadca9ea67699fe861e77055a46c489f7b42c6188c3f1337f10076d665771e1",
+      "frq.count": "d570b1be69cfded0946c95fa2375230c9859c5be3f2d1b55a7d6e520ce294815",
+      "ldepth": "3187bf857ab5ce551fd5bbe39fd4a19d1c43a03136e029cc65dffa83a3a30c64",
+      "ldepth.mean": "9d3c24c3e0187938b92ee3439f018fafb1f0e5c6422470d3285df069c09617be",
+      "lmiss": "463f913106100fd17028bd83a0366fee19d4af95653d20d7126e61f86553f454"
+    },
+    "chr1": {
+      "frq": "686388bfa3866ac6a9a619129a8763268a30c87c9c5afac401c8f40230a26552",
+      "frq.count": "0cc7e7ad97cca72c14a8d618e8d44f55511610a6bf322ce8719920c5c304894d",
+      "ldepth": "40d54a2cfa2a4a2960c13e019eca876cdb634fd4651d33cd9e6f5f4f1380c290",
+      "ldepth.mean": "053802298170356de75ba54ba0e469a46df4602927d21f3a8304b315d1a2457b",
+      "lmiss": "8178cb9feea2e820867801b2edcc1c12132d12ae764ea1ddf5ff23ad96c8c378"
+    },
+    "chr3": {
+      "frq": "8c6fda5a23a681cf90bff22599d884b5bbbd8527f6ec3e99e99ba79f4e1c63f7",
+      "frq.count": "90e7ce46440c02fb9600f5a52db725e4395ad42576cb928b40f98645a4fec9da",
+      "ldepth": "a01c0b5e1291ae32100e9a574cbb6a50bf3ecbb0ffd239269db20682cad64e22",
+      "ldepth.mean": "4cdf5c42a3acc026c8208fbc972ab173f97eca0311ab0f94fdcc636a7279bb4b",
+      "lmiss": "6965aea535fc83d8565ba90083049069c10fe3c42800b47e2489fb6a7b34002f"
+    },
+    "large-bcf": {
+      "frq.count": "c2d9a316a7630f092eeec8ab89043f0a5dcc2b0bd579da95b2776bae566731cd",
+      "frq": "01e61e5aff7e6520e5d4fc3b9bff17077a20b7d9ae758af498d40a53a65afd0a",
+      "lmiss": "fec6976dfa63b7a22a91280b1b7cf9eb40ac3809abd7e0400075f86589eb55e2",
+      "ldepth": "63197783db6683dc5a61d1987f64198c6ac7f9a32298028f9741ebc3c6966529",
+      "ldepth.mean": "bb14c49906c611849f55be6fb871b851e21b4f219e2c356d00b22d27554d252a"
+    }
+  },
+  "inputs": {
+    "bcf": "5da4ca77065951a8bc5bdb2f5ffea96baa2addd1064b0b7be42bd32c721d6156",
+    "bcf-index": "3201d49da118861bdef97ee731a21dea248c793cd80e707fdd392f04b3c20ff9",
+    "whole": "24d9dceeb6cf174c5112523cdc1488c55f92f8f5a484c89ac2f61807384313b4",
+    "whole-index": "f2dd96154a2f75f1c8bd49acc005036785ea03d8ab1d373e2c0a655f89bff371",
+    "large-bcf": "21088a00f48233d3d302948d59a103fa53e8902c1c43ad0df60170bfc40e2f50",
+    "large-bcf-index": "88d68dcc842450fd34b13999a90bc1605e439c9461e04f4f72ab718ebd6451e6"
+  },
+  "timing": "monotonic_ns from first launch through last wait4. Includes launch offsets. No affinity overrides. Startup masks sampled via sched_getaffinity on main threads. SHA-256 checks and output cleanup after each batch, outside timing."
+}

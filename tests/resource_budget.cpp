@@ -21,11 +21,22 @@ int main() {
     using vcftools_ng::resources::plan_generic_outputs;
     using vcftools_ng::resources::valid;
 
+    using vcftools_ng::resources::grow_bgzf_pool;
+    require(!grow_bgzf_pool(0, 0, 0, 0, false), "synchronous writer spawned a worker");
+    require(grow_bgzf_pool(0, 8, 0, 0, true), "empty writer cannot drain EOF");
+    require(grow_bgzf_pool(1, 8, 1, 0, false), "no initial parallelism");
+    require(!grow_bgzf_pool(1, 8, 1, 1, true), "grew pool for EOF");
+    require(!grow_bgzf_pool(4, 8, 15, 2, false), "expanded before ramp threshold");
+    require(!grow_bgzf_pool(4, 8, 16, 1, false), "expanded without backlog");
+    require(grow_bgzf_pool(4, 8, 16, 2, false), "failed to absorb backlog");
+    require(!grow_bgzf_pool(8, 8, 256, 24, false), "exceeded pool cap");
     constexpr std::array<unsigned, 18> budgets{
         0, 1, 2, 3, 4, 7, 8, 12, 16, 24, 28, 32,
         64, 128, 256, 512, 1024, UINT_MAX};
     unsigned previous_compression = 0;
     unsigned previous_input = 0;
+    unsigned previous_plain_compression = 0;
+    unsigned previous_plain_input = 0;
     for (const unsigned requested : budgets) {
         const auto plan = plan_fused_bgzf_recode(requested);
         require(valid(plan), "invalid representative resource plan");
@@ -42,11 +53,32 @@ int main() {
         }
         previous_compression = plan.compression_threads;
         previous_input = plan.input_worker_threads;
+        const auto plain = plan_fused_bgzf_recode(requested, true);
+        require(valid(plain) && plain.total_threads == plan.total_threads,
+                "invalid plain BGZF resource plan");
+        require(plain.input_worker_threads >= previous_plain_input &&
+                    plain.compression_threads >= previous_plain_compression,
+                "plain BGZF allocation is not monotonic");
+        previous_plain_compression = plain.compression_threads;
+        previous_plain_input = plain.input_worker_threads;
     }
 
     for (unsigned budget = 1; budget <= 65536; ++budget) {
         const auto plan = plan_fused_bgzf_recode(budget);
         require(valid(plan), "invalid exhaustive resource plan");
+        const auto plain = plan_fused_bgzf_recode(budget, true);
+        require(valid(plain) && plain.input_threads == budget &&
+                    plain.compression_threads <= 64 &&
+                    plain.grow_on_demand == (budget > 4) &&
+                    !plan.grow_on_demand &&
+                    plain.blocks_per_worker == (budget > 4 ? 4u : 2u),
+                "incorrect plain BGZF pool or queue size");
+        require(plan.input_threads == budget && plan.blocks_per_worker == 2,
+                "default input or queue allocation changed");
+        if (budget <= 4) {
+            require(plain.compression_threads == plan.compression_threads,
+                    "small BGZF allocation changed");
+        }
         require(
             plan.stream_thread_budget == plan.total_threads,
             "fused stream did not receive the CPU budget");
@@ -61,6 +93,25 @@ int main() {
         }
         for (const bool compressed : {false, true}) {
             for (const bool bcf : {false, true}) {
+                for (const bool filtered : {false, true}) {
+                    const auto ordered =
+                        vcftools_ng::input::plan_ordered_stream_resources(
+                            budget, compressed, bcf, filtered);
+                    const unsigned used = ordered.input_threads +
+                        ordered.hts_io_threads +
+                        ordered.hts_coordinator_threads +
+                        ordered.compute_threads + (budget > 1 ? 1u : 0u);
+                    const bool limited =
+                        compressed && bcf && filtered && budget > 16;
+                    require(ordered.total_threads == budget &&
+                                used == (limited ? 16u : budget),
+                            "incorrect ordered stream budget");
+                    if (limited) {
+                        require(ordered.hts_io_threads == 4 &&
+                                    ordered.compute_threads == 9,
+                                "unexpected BCF filtered recode split");
+                    }
+                }
                 const auto stream =
                     vcftools_ng::input::plan_stream_resources(
                         budget, compressed, bcf);

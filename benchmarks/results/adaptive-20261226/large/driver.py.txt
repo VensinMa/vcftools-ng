@@ -1,0 +1,57 @@
+"""Out-of-order large compatibility checks. No performance measurements."""
+import csv,os,subprocess,runpy,sys,json
+from pathlib import Path
+here=Path(__file__).resolve().parent
+a=here.parent
+tool=runpy.run_path('benchmarks/server-baseline.py')
+sha,require=tool['sha'],tool['require']
+tool['check_environment']()
+lockpath=Path('benchmarks/results/v0114-real-filter-subset/baseline.lock.tsv')
+spec=dict(csv.reader(lockpath.open(),delimiter='\t'))
+src=a/'fixtures/rebuilt-2300k'
+binary=here/'candidate'
+folder=here/'large'
+exts={'bcf':'bcf','gzvcf':'vcf.gz','vcf':'vcf'}
+tags={'bcf':'bcf','gzvcf':'bgzf','vcf':'plain'}
+identity=sha(binary)
+require(identity==(here/'candidate.sha256').read_text().split()[0], 'binary changed')
+def check(key,p):
+    require(p.stat().st_size==int(spec[key+'_bytes']) and sha(p)==spec[key+'_sha256'],f'{p.name} differs')
+def task(n,fmt):
+    base=folder/f'{fmt}-{n}'
+    with base.with_suffix('.stderr').open('xb') as log,base.with_suffix('.vcf').open('xb') as out:
+        subprocess.run([binary,'--'+fmt,src/('subset.'+exts[fmt]),'--threads',str(n),'--no-log-file',*spec['workload'].split()],check=True,stdout=out,stderr=log,env={**os.environ,**dict.fromkeys(['OMP_NUM_THREADS','OPENBLAS_NUM_THREADS','BLIS_NUM_THREADS','MKL_NUM_THREADS'],'1')})
+    row=dict(t.split(': ',1) for t in base.with_suffix('.stderr').read_text().splitlines() if ': ' in t)
+    require(row['Exit status']=='success' and row['Effective threads']==str(n) and row['Total sites']==spec['records'] and row['Selected samples']==spec['samples'],base.name)
+    if fmt=='bcf':require(row['Selected backend']=='stream',base.name)
+    path=base.with_suffix('.vcf')
+    check('golden_'+tags[fmt],path)
+    result=dict(format=fmt,threads=n,samples=row['Selected samples'],total=row['Total sites'],kept=row['Kept sites'],backend=row['Selected backend'],bytes=path.stat().st_size,sha256=spec['golden_'+tags[fmt]+'_sha256'])
+    tool['write_json'](base.with_suffix('.json'),result)
+    print(fmt,n,row['Kept sites'],'locked SHA-256 PASS',flush=True)
+if sys.argv[1]=='check':
+    for fmt,ext in exts.items():
+        check(tags[fmt],src/('subset.'+ext))
+    check('bgzf_index',src/'subset.vcf.gz.tbi')
+    check('bcf_index',src/'subset.bcf.csi')
+    require(not (src/'subset.vcf.gz.csi').exists(),'extra CSI')
+    print('5 inputs verified',flush=True)
+elif sys.argv[1]=='cmp':
+    results=[]
+    for fmt in exts:
+        ref=a/'gold'/('locked-'+fmt+'.vcf')
+        check('golden_'+tags[fmt],ref)
+        for n in map(int,sys.argv[2:]):
+            base=folder/f'{fmt}-{n}'
+            row=json.loads(base.with_suffix('.json').read_text())
+            require(row['format']==fmt and row['threads']==n and row['sha256']==spec['golden_'+tags[fmt]+'_sha256'],'wrong row')
+            subprocess.run(['cmp',ref,base.with_suffix('.vcf')],check=True)
+            results.append(dict(**row,original_cmp='PASS'))
+            print(fmt,n,'cmp PASS',flush=True)
+    require(len(set(r['kept'] for r in results))==1,'counts changed')
+    tool['save'](folder/'results.tsv',results)
+    tool['write_json'](folder/'manifest.json',dict(benchmark='compatibility only',candidate=identity,original=sha(Path('/opt/miniforge3/envs/gwas/bin/vcftools')),lock_sha256=sha(lockpath),options=spec['workload'].split(),runner=sha(Path(__file__))))
+else:
+    for n in map(int,sys.argv[1:]):
+        for fmt in exts:
+            task(n,fmt)

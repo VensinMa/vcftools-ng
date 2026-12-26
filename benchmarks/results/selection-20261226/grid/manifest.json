@@ -1,0 +1,32 @@
+{
+  "candidate": "960bb95c1c5e8e228f3cc088ec4d20840f460c53d0c9555281e677c4578eb8a7",
+  "original": "8950bcdc1900e6c86df93c39502d46752ec5bdaa01426b86f56cbe94c14fae15",
+  "threads": [
+    1,
+    2,
+    4,
+    8,
+    16,
+    32,
+    64,
+    128
+  ],
+  "fixture_lock": "f8c31bdb10bbe0d4ace37e0b133d38a8848b020455236c28efa4af1bc35f0d4f",
+  "inputs": {
+    "subset.bcf": "5da4ca77065951a8bc5bdb2f5ffea96baa2addd1064b0b7be42bd32c721d6156",
+    "subset.bcf.csi": "3201d49da118861bdef97ee731a21dea248c793cd80e707fdd392f04b3c20ff9",
+    "subset.vcf": "729345211e2e5455a069a73dc1f8100f91b5dfcba81c0ca2dc3e9cf4303d420e",
+    "subset.vcf.gz": "8d41b969834107334dcea4db2137e47de73707f40c81cf7e51258a80499480e7",
+    "subset.vcf.gz.tbi": "81d938eac0540044ef02e585fa6d89366b267adf25069fb0bee705cf8ee86644"
+  },
+  "scripts": {
+    "check-selection-grid.py": "2175bab77e06b4996eaa71f65031f269c0b91166ab4a641f4445ac02f339ae27",
+    "run-selection.py": "08a7069fe451f4ae383dda14759a3f9d02231492951882d8f4a4f79616407fcd"
+  },
+  "filters": {
+    "positions.keep.txt": "7bb54a66d4a56efb17fc95a63dcd705f060d49771b7d38d4d3d227f77fd68f4b",
+    "positions.exclude.txt": "1b9d2f0f86e76dea5278fa9a19bfe945084078c053dda3dce3b2a01f8a57ac06",
+    "samples.keep.txt": "32002a073dafbb3135f1e2e25da564c63f1cd875d2865be3399da674a0499887",
+    "samples.remove.txt": "bc660010690bfebd9ad20a23d62272739856dd080af3e0f64da5f832ec935118"
+  }
+}

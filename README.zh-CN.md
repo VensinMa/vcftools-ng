@@ -7,10 +7,19 @@ vcftools-ng 是面向常用 VCF 过滤、统计、群体遗传分析和格式重
 
 **推荐版本：** [v0.14.3 — Strict CPU Budget Recovery](https://github.com/VensinMa/vcftools-ng/releases/tag/v0.14.3)
 
+**开发版 `1.0.0-dev` 尚未发布。** 参见[开发路线图](docs/roadmap-v1.0.0.zh-CN.md)和
+[索引读取与多进程实测](benchmarks/results/dispatch-20261226/README.zh-CN.md)。
+
 它保留 VCFtools 风格的命令，并在明确声明兼容的范围内保证科学结果一致；
 内部使用 HTSlib、按工作负载选择的专用解析器、有界并行流水线和自适应输入
 后端。实际速度取决于参数、输入格式、存储设备、样本数和线程数，因此下表是
 真实工作负载的实测证据，不是对所有命令的统一加速承诺。
+
+> **[开发性能基线](docs/server-baseline.zh-CN.md)**
+>
+> 开发版在同一台双路 AMD EPYC 7A23 服务器上使用相同输入和参数对比。
+> 默认模式记录各版实际分配，手动模式对比相同的请求值。下方历史耗时和加速比
+> 来自 Intel Core i9-14900KF 工作站。
 
 ## 哪些任务更快？
 
@@ -121,7 +130,7 @@ vcftools-ng --gzvcf input.vcf.gz --threads 16 \
 |---|---|---|
 | 文件形式的 `--recode` | 确定性 BGZF VCF：`PREFIX.recode.vcf.gz` | 用 `--recode-vcf` 输出未压缩的 `PREFIX.recode.vcf` |
 | 输入后端/索引 | 根据格式、工作负载、存储和有效线程自适应 | 高级诊断：`--input-backend stream\|plain\|indexed` |
-| 线程数 | 综合调度器、CPU affinity、cgroup 和硬件限制，自动模式最高 128 | `--threads N` / `-t N` 将完整进程树限制在最多 N 个可运行 CPU；等待 I/O 的 worker 可以重叠，但不会增加可用 CPU 容量 |
+| 线程数 | 正式版自动上限为 128，开发版有下述例外 | `--threads N` 或 `-t N` 设置整个进程树的 CPU 上限 |
 | 运行日志 | 默认写入 `PREFIX.log`，终端信息继续保留 | `--log-file FILE` 或 `--no-log-file` |
 | 多种输出 | 能兼容的分析共享同一次扫描 | 在一条命令中列出全部所需输出参数 |
 | 运行失败 | 科学结果先暂存，全部成功后事务式发布 | 无需设置；失败时保留原有目标文件 |
@@ -156,7 +165,7 @@ BCF 即使已有 CSI，通常仍选择更快的流式路径；限制染色体/�
 
 | 参数 | 默认状态 | 用途 |
 |---|---|---|
-| `--threads N`、`-t N` | 自动，最高 128 | 设置包含 BGZF 输出压缩在内的全流程严格 CPU 总预算 |
+| `--threads N`、`-t N` | 自动 | 输入、计算和 BGZF 输出压缩共享 CPU 预算 |
 | `--input FILE` | — | 自动识别 VCF、BGZF VCF 或 BCF |
 | `--recode-vcf-gz` | 关闭 | 显式生成确定性 BGZF VCF |
 | `--recode-vcf` | 关闭 | 显式生成未压缩 VCF |
@@ -171,15 +180,22 @@ BCF 即使已有 CSI，通常仍选择更快的流式路径；限制染色体/�
 ## 推荐设置
 
 - 日常使用保持 `--input-backend auto`。
-- 调度器/cgroup 配置正确时可以不写 `--threads`；否则应填写作业实际获得的
-  CPU 数，而不是服务器的总核心数。
-- `--threads N` 是整个进程树的 CPU 上限，不承诺 pthread 对象数恰好不超过
-  N。Linux 下主进程和自动调用的 bcftools 子进程会被限制在最多 N 个 CPU；
-  输入/输出 worker 在等待 I/O 或有序队列时可以重叠，但不能同时在超过 N 个
-  核心上执行。大型服务器可以
-  显式指定超过 128 的值，但仍会与调度器、cgroup、CPU affinity 的实际分配
-  求交；只有自动检测模式最高为 128。资源规划不变量已枚举验证到 65,536
-  个逻辑线程。
+- 通常可省略 `--threads`。开发版在 Linux 上优先使用物理核，通常最多 128
+  个逻辑 CPU。同一用户在相同 CPU 范围和资源限额下独立启动的命令会自动
+  协调，优先选用空闲物理核，尽量让每个任务留在一个 NUMA 节点。单任务
+  必须跨节点时，程序会根据各节点可用的核数尽量均分。多个命令
+  各用不同输出前缀即可，无需额外启动器、环境变量或内存绑定。
+  参见[服务器实测](benchmarks/results/dispatch-20261226/README.zh-CN.md)。
+- 开发版仅在启动协调成功且同组只有当前进程时，才可能自动使用全部 64–192 个
+  可见逻辑 CPU。实际限额须覆盖整个掩码，每个可见物理核须有两个可见硬件线程
+  （SMT2，单插槽也适用）。输入须为非机械盘上已索引的 BGZF VCF，压缩大小
+  每逻辑 CPU 至少 64 MiB。仅限自动后端、全样本、不限区间的单项 `--counts`，
+  且无频率、基因型或深度过滤。最快档位因机器和任务而异。
+- `--threads N` 或 `-t N` 取 N 与实际限额的较小值，可超过 128。
+  同时运行其他任务会影响选用哪些 CPU，程序保留用户指定的有效预算。
+  两种模式都遵守调度器、CPU 亲和性、cgroup 和硬件限制。Linux 下主进程和
+  自动调用的 bcftools 子进程共享 CPU 上限，等待 I/O 的线程可重叠。
+  资源规划不变量已验证到 65,536 个逻辑线程。
 - 优先使用 `--recode` 输出 BGZF，避免产生超大的普通 VCF，机械硬盘上尤其
   重要。只有下游明确要求未压缩 VCF 时才使用 `--recode-vcf`。
 - 需要保留全部 INFO 注释时添加 `--recode-INFO-all`。

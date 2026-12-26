@@ -1,0 +1,60 @@
+{
+  "utc": "2026-12-26T10:40:40.308085+00:00",
+  "timed": false,
+  "original": "VCFtools 0.1.17",
+  "options": {
+    "counts": [
+      "--min-alleles",
+      "2",
+      "--max-alleles",
+      "2",
+      "--minGQ",
+      "20",
+      "--minDP",
+      "5",
+      "--maxDP",
+      "30",
+      "--min-meanDP",
+      "10",
+      "--max-missing",
+      "0.90",
+      "--maf",
+      "0.1",
+      "--counts"
+    ],
+    "recode": [
+      "--min-alleles",
+      "2",
+      "--max-alleles",
+      "2",
+      "--minGQ",
+      "20",
+      "--minDP",
+      "5",
+      "--maxDP",
+      "30",
+      "--min-meanDP",
+      "10",
+      "--max-missing",
+      "0.90",
+      "--maf",
+      "0.1",
+      "--recode"
+    ]
+  },
+  "jobs": 8,
+  "hashes": {
+    "original": "8950bcdc1900e6c86df93c39502d46752ec5bdaa01426b86f56cbe94c14fae15",
+    "subset.vcf.gz": "8d41b969834107334dcea4db2137e47de73707f40c81cf7e51258a80499480e7",
+    "spread-17.txt": "19bf16ac733e735b37ec53167fbfb351fd3c45aad9ca19faf507d2449fdc417a",
+    "spread-206.txt": "99a8afe764aff01bc338bc4a7ca6c0b7aaa5e0241ebc029db31bd25a84c78428",
+    "spread-247.txt": "d43e542a8aa40143e8aaaaf700c0197d7ead8f589216ad844847eb169d904c20",
+    "spread-309.txt": "ea536b861f130303b1b2d782afc9736e9420c63812299128759518a8afefdd6d",
+    "original.py": "46ef50b67230b0d5a25c9a7991633c73937e7768b0562c37f7e688f407c4579b",
+    "check-default-recode.py": "e4bb0aeafb35e437ba767542a1c5c4846da68ddc90e9eba69bc297f1352b7bfa",
+    "run-scaling.py": "c775d7512deb8a6ad606f9792078915b9d22e39b0370a8c949c56903e0a0a23c",
+    "raw.tsv": "a81f6738461e5d59c172708a8ddf0c994862f107849ab314ad86197569c8ee70",
+    "checks.tsv": "48c6a0d9b7b81b779946795193770a55ff23cefd0733c13dbeac59ac678488e1"
+  },
+  "comparison": "SHA-256 of counts and decoded VCF, no normalization"
+}

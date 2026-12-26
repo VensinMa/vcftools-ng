@@ -1,0 +1,10 @@
+{
+  "status": "FAIL",
+  "step": "fixtures",
+  "mode": "backup",
+  "verified_sha256": {
+    "original": "8950bcdc1900e6c86df93c39502d46752ec5bdaa01426b86f56cbe94c14fae15",
+    "candidate": "f91fda0b300f85da06281c4a5a93a7922d9a7cb45fbe5206fbad01595579d35a"
+  },
+  "reason": "Missing backup files: osmanthus205.gatk.23chr_1k.vcf.gz, osmanthus205.gatk.23chr_1k.vcf.gz.tbi, osmanthus205.gatk.23chr_1k.bcf, osmanthus205.gatk.23chr_1k.bcf.csi"
+}

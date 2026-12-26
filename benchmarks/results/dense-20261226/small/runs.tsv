@@ -1,0 +1,7 @@
+case	variant	threads	repeat	wall_s	user_s	sys_s	peak_rss_kib	backend	input_threads	compute_threads	compression_threads	shards	setup_s	pipeline_s	finalize_s	total	kept	samples	bytes	sha256	reference	status
+write	control	1	1	49.525885	48.126099	1.301199	133324	fast-filter-recode-plain	1	fused	0	38	-	49.518	0.002	230000	118305	412	222083051	6ce6ee0d2631e0a5ae3fccbe70850b13afd9bd8ee62ccc298883b4da2d7d7c91	decompress-cmp	PASS
+write	dev	1	1	49.541314	48.139982	1.302565	133244	fast-filter-recode-plain	1	fused	0	38	-	49.533	0.002	230000	118305	412	222083051	6ce6ee0d2631e0a5ae3fccbe70850b13afd9bd8ee62ccc298883b4da2d7d7c91	decompress-cmp	PASS
+write	dev	2	1	24.731706	48.377564	0.818614	2671812	fast-filter-recode-plain	2	fused	2	38	-	24.724	0.002	230000	118305	412	222083051	6ce6ee0d2631e0a5ae3fccbe70850b13afd9bd8ee62ccc298883b4da2d7d7c91	decompress-cmp	PASS
+write	control	2	1	24.718774	48.441366	0.7758929999999999	2671148	fast-filter-recode-plain	2	fused	2	38	-	24.711	0.002	230000	118305	412	222083051	6ce6ee0d2631e0a5ae3fccbe70850b13afd9bd8ee62ccc298883b4da2d7d7c91	decompress-cmp	PASS
+write	control	4	1	12.674481	48.521547	0.747602	2807144	fast-filter-recode-plain	4	fused	4	38	-	12.666	0.002	230000	118305	412	222083051	6ce6ee0d2631e0a5ae3fccbe70850b13afd9bd8ee62ccc298883b4da2d7d7c91	decompress-cmp	PASS
+write	dev	4	1	12.573344	48.455021	0.755215	2809804	fast-filter-recode-plain	4	fused	4	38	-	12.565	0.003	230000	118305	412	222083051	6ce6ee0d2631e0a5ae3fccbe70850b13afd9bd8ee62ccc298883b4da2d7d7c91	decompress-cmp	PASS

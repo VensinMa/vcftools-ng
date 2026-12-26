@@ -1,0 +1,24 @@
+{
+  "utc": "2026-12-26T10:01:11.611596+00:00",
+  "timed": false,
+  "jobs": 12,
+  "reference": "VCFtools 0.1.17, one output per invocation",
+  "comparison": "ratios, spread, first control at 64 threads, auto placement, SHA-256",
+  "sha256": {
+    "original": "8950bcdc1900e6c86df93c39502d46752ec5bdaa01426b86f56cbe94c14fae15",
+    "subset.vcf.gz": "8d41b969834107334dcea4db2137e47de73707f40c81cf7e51258a80499480e7",
+    "sha256.tsv": "764befd6c08df32e3449e162c7d737ab051fc083e0ae8c9dbf9534562cd998e8",
+    "run-scaling.py": "c775d7512deb8a6ad606f9792078915b9d22e39b0370a8c949c56903e0a0a23c",
+    "check-scaling-oracles.py": "f2d9791383e2444a98750f45bf0a7d03c4cbd28ff85bcbe9a6b5aa2958ac2550",
+    "spread-17.txt": "19bf16ac733e735b37ec53167fbfb351fd3c45aad9ca19faf507d2449fdc417a",
+    "spread-103.txt": "56cdc6ad5dbf837dc942cd0f1b80626d5b90e26c307094af54a2e12f9825c8c5",
+    "spread-104.txt": "697efe64900cef2987d42b174ff0342a259b09763f21e1cde7569e58a5f3d2ac",
+    "spread-206.txt": "99a8afe764aff01bc338bc4a7ca6c0b7aaa5e0241ebc029db31bd25a84c78428",
+    "spread-309.txt": "ea536b861f130303b1b2d782afc9736e9420c63812299128759518a8afefdd6d",
+    "spread-391.txt": "486e3bd8f7fb33f41cb51eab1b302c2ca043492500315783a9062c6823adc224",
+    "spread-412.txt": "065c80e3d7825fbe4618cce5aca108a69cff6a97f17dc355d68f6968968cdeb8"
+  },
+  "checks": 15,
+  "failed": 0,
+  "changed": []
+}

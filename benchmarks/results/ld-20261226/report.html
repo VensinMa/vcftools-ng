@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>vcftools-ng · LD 与重编码性能对照</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#172c3c;--muted:#546778;--line:#dce3e8;--teal:#007665;--pale:#e7f6f0;--ref:#7458bc;--slow:#b33617}
+body{font:14px/1.55 system-ui,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;margin:0;background:#f5f7f8;color:var(--ink);font-variant-numeric:tabular-nums}
+main{width:min(1120px,94%);margin:auto;padding:27px 0}
+h1,h2,p{margin:0}
+h1{font-size:clamp(23px,3vw,31px);letter-spacing:-.035em;line-height:1.3;margin-bottom:6px}
+h2{font-size:17px;line-height:1.4}
+header,.heading,.tools,.pair,.legend,.menu,.selector,.label{display:flex;align-items:center;gap:10px}
+header,.heading,.tools,.pair{justify-content:space-between}
+header{align-items:flex-end;flex-wrap:wrap;gap:6px;margin-bottom:20px}
+.label{color:var(--teal);font-weight:700;font-size:14px;letter-spacing:.025em;margin-bottom:6px}
+p,small,.note,.legend,.tools,.sub{color:var(--muted)}
+small,.note{font-size:12px}
+button,select,input{color:inherit;font:inherit;cursor:pointer}
+button{border:none;background:none}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #4183c4;outline-offset:2px}
+.tools,.menu{flex-wrap:wrap}
+.menu{gap:20px}
+.selector{gap:8px;font-size:13px}
+.switch{border-radius:8px;background:#e5ebef;display:inline-flex;padding:3px;gap:1px}
+.switch button{padding:5px 13px;font-weight:600;border-radius:6px;white-space:nowrap}
+.switch button:hover{background:#f7fafa}
+.switch button[aria-pressed=true]{background:var(--ink);color:white}
+select{padding:4px;border:1px solid #cbd6dc;border-radius:5px;background:white;font-size:13px}
+.panel{background:white;border:1px solid var(--line);border-radius:12px;margin-top:14px;overflow:hidden}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 258px}
+.plot{padding:18px 20px 15px;min-width:0}
+.heading{flex-wrap:wrap}
+.legend,.legend span{display:flex;align-items:center;flex-wrap:wrap}
+.legend{font-size:12px;gap:13px}
+.legend span{gap:6px}
+.dash,.solid,.band{display:inline-block;width:19px}
+.dash{border-top:2px dashed var(--ref)}
+.solid{border-top:3px solid var(--teal)}
+.band{height:9px;background:#a7dfcd;border-radius:2px}
+#chart{width:100%;height:272px;display:block;cursor:crosshair;touch-action:pan-y;overflow:visible;font-family:inherit}
+#chart text{fill:var(--muted);font-size:12px}
+.insight{background:#f6faf9;border-left:1px solid var(--line);padding:17px 20px}
+#threads{font-size:21px;font-weight:720}
+#value{font-weight:700;font-size:34px;letter-spacing:-.035em;line-height:1.35}
+#badge,.tag{padding:2px 7px;border-radius:5px;font-size:12px;white-space:nowrap;background:#e1efeb;color:#0a655b}
+.tag{margin-left:7px;font-weight:500}
+#badge:empty{display:none}
+#range{width:100%;height:15px;accent-color:var(--teal);margin:7px 0 14px;display:block}
+.stats{border-top:1px solid var(--line);margin-top:13px;padding-top:10px;font-size:13px}
+.stats .pair{margin:4px 0}
+.stat-main{color:var(--teal)}
+.stat-main small{margin-left:5px;font-size:14px}
+.faster{color:var(--teal)}.slower{color:var(--slow)}.tie{color:var(--muted)}
+#recommend{border-top:1px solid var(--line);padding:11px 20px;font-size:13px;background:#fcfdfd}
+#recommend b{color:var(--teal)}
+.tabletop{padding:15px 20px 12px}
+.tablewrap{overflow:auto}
+table{width:100%;border-collapse:collapse;font-size:13px;text-align:right;white-space:nowrap}
+th,td{border-top:1px solid #e8edf1;padding:6px 13px}
+th{color:var(--muted);font-weight:500;background:#f8fafb;font-size:12px}
+th:first-child,td:first-child{padding-left:20px;text-align:left}
+th:last-child,td:last-child{padding-right:20px}
+tbody tr{cursor:pointer}
+tbody tr:hover{background:#f2f6f6}
+tbody tr.active{background:var(--pale);box-shadow:inset 3px 0 var(--teal)}
+td button{font-weight:700;border-bottom:1px dotted #7c9893;padding:0 2px}
+td:nth-child(3){font-weight:650}
+footer{padding:15px 2px 0;color:var(--muted);font-size:12px;line-height:1.75}
+@media(max-width:910px){.grid{grid-template-columns:minmax(0,1fr) 229px}.insight,.plot{padding:15px}#chart{height:255px}.menu{gap:9px}}
+@media(max-width:745px){
+ main{padding-top:17px}
+ header{font-size:12px;margin-bottom:14px}
+ .grid{grid-template-columns:100%}
+ .insight{border-left:0;border-top:1px solid var(--line);display:grid;grid-template-columns:1fr 1fr;column-gap:16px;align-items:center}
+ .insight .pair:first-child,#range{grid-column:span 2}
+ #range{margin-bottom:10px}.stats{margin:0;border:none;padding:0}.stats .pair{font-size:12px}
+ .tools{gap:8px}.menu{display:contents}.switch button{padding:5px 9px}
+ .legend{gap:9px}.legend,.note{font-size:11px}
+ .plot{padding:14px 11px}#chart{height:225px}
+ #chart text{font-size:11px}
+ #recommend,.tabletop{padding:12px}
+ th,td{padding:6px 9px}
+ th:first-child,td:first-child{padding-left:12px;min-width:94px}
+ td:first-child,th:first-child{position:sticky;left:0;background:#fff}
+ th:first-child{background:#f8fafb}
+ .active td:first-child{background:var(--pale)}
+ #value{font-size:28px}
+}
+@media(max-width:410px){.selector{font-size:12px}.stats .pair{gap:5px}.insight{padding:12px;column-gap:8px}.stats .pair span{font-size:11px}.stats b{font-size:11px}}
+@media print{main{width:100%;padding:0}.panel,table{break-inside:avoid}#range{display:none}#chart{height:215px}body{background:white}th,td{padding:4px 7px}}
+@media(max-width:660px){#task{display:grid;grid-template-columns:1fr 1fr}.stats b{font-size:11px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div><div class="label"><svg viewBox="0 0 30 22" width="30" height="22" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="3" d="M2 5h5l7 12h6l8-14M2 12h3l5 9M14 3l3 6 4-7"/></svg>vcftools-ng</div>
+<h1>LD 与重编码性能对照</h1><p>23 万个位点 · 412 个样本 · 主测 3 轮 · 高线程复测 6 轮</p></div>
+<p>AMD EPYC 7A23 × 2　·　96 核 / 192 线程　·　2026-12-26</p>
+</header>
+<nav class="tools" aria-label="选择基准场景">
+<div class="menu">
+<div class="selector"><div class="switch" id="task" role="group" aria-label="选择任务">
+<button data-key="ld">基因型 LD</button><button data-key="plain">VCF 重编码</button>
+<button data-key="high">VCF 高线程复测</button><button data-key="bgzf">BGZF 重编码</button>
+</div></div></div>
+<label class="selector">纵轴<select id="scale"><option value="linear">线性</option><option value="log">对数</option></select></label>
+</nav>
+<section class="panel" aria-label="耗时曲线与线程详情">
+<div class="grid">
+<div class="plot">
+<div class="heading"><h2>实际耗时 <small>秒，越低越快</small></h2>
+<div class="legend"><span><i class="dash"></i>上版 中位数</span><span><i class="solid"></i>优化版中位数</span><span><i class="band"></i>优化版最小至最大值</span></div>
+</div>
+<svg id="chart" role="img" aria-label="各线程档位的中位耗时和优化版范围，详细数据见下表"></svg>
+<div class="pair note"><span>横轴按线程档位等距显示</span><span>点选曲线或拖动滑块查看详情</span></div>
+</div>
+<aside class="insight">
+<div class="pair"><span id="threads"></span><span id="badge"></span></div>
+<input id="range" type="range" min="0" max="10" step="1" aria-label="查看线程档位">
+<div><div class="sub">优化版中位耗时</div>
+<div class="stat-main"><span id="value"></span><small>秒</small></div>
+<strong id="delta"></strong>
+</div>
+<div class="stats">
+<div class="pair"><span>上版</span><b id="ref"></b></div>
+<div class="pair"><span>最短</span><b id="low"></b></div>
+<div class="pair"><span>最长</span><b id="high"></b></div>
+<div class="pair"><span>CPU 时间变化</span><b id="repeat"></b></div>
+</div>
+</aside>
+</div>
+<div id="recommend" aria-live="polite"></div>
+</section>
+<section class="panel" aria-label="分档耗时对照表">
+<div class="heading tabletop"><h2 id="title"></h2><span class="note">耗时变化以 上版 为基准，正值较慢，±5% 内视为持平。</span></div>
+<div class="tablewrap">
+<table><thead><tr><th>线程</th><th>上版（秒）</th><th>优化版（秒）</th><th>耗时变化</th><th>优化版范围（秒）</th><th>CPU 时间变化</th><th>CPU 时间（秒）</th></tr></thead>
+<tbody id="rows"></tbody></table>
+</div>
+</section>
+<footer>
+<p>对照为上一轮开发版（5b9d9dee），候选为 LD 与重编码优化版（1e24f7e7）。每档各 3 轮，高线程复测各 6 轮。耗时为从启动到退出的中位数，范围为最短至最长。CPU 时间为用户态与内核态秒数之和的中位数。</p>
+<p>两种重编码均写出保留 INFO 的普通 VCF。LD 窗口为 200 个位点，最低 r² 为 0.99。计时包含输出，不含校验与强制刷盘。单轮压缩 LD 校验另见逐次记录。</p>
+</footer>
+<noscript>请使用启用 JavaScript 的浏览器打开离线报告。</noscript>
+</main>
+<script>
+"use strict";
+const data={"ld":[{"t":1,"ref":13.196141,"dev":8.398695,"delta":-36.35,"cpudelta":-36.37,"cpu":8.381736,"lo":8.388989,"hi":8.47899,"n":3},{"t":2,"ref":13.219286,"dev":8.377513,"delta":-36.63,"cpudelta":-36.63,"cpu":8.368096,"lo":8.333195,"hi":8.426126,"n":3},{"t":4,"ref":9.337688,"dev":5.425948,"delta":-41.89,"cpudelta":-39.01,"cpu":7.686665,"lo":5.302277,"hi":5.457754,"n":3},{"t":8,"ref":2.57488,"dev":1.559566,"delta":-39.43,"cpudelta":-39.22,"cpu":7.81139,"lo":1.54156,"hi":1.566304,"n":3},{"t":16,"ref":1.061457,"dev":0.790071,"delta":-25.57,"cpudelta":-38.38,"cpu":8.182791,"lo":0.765095,"hi":0.833817,"n":3},{"t":32,"ref":0.87158,"dev":0.69685,"delta":-20.05,"cpudelta":-40.22,"cpu":8.597562,"lo":0.684823,"hi":0.700111,"n":3},{"t":48,"ref":0.823859,"dev":0.670533,"delta":-18.61,"cpudelta":-41.95,"cpu":9.232517,"lo":0.656832,"hi":0.694264,"n":3},{"t":64,"ref":0.925552,"dev":0.770885,"delta":-16.71,"cpudelta":-42.41,"cpu":10.326347,"lo":0.725168,"hi":0.793012,"n":3},{"t":96,"ref":0.965469,"dev":0.831899,"delta":-13.83,"cpudelta":-39.18,"cpu":13.720085,"lo":0.773318,"hi":0.869203,"n":3},{"t":128,"ref":0.974909,"dev":0.859586,"delta":-11.83,"cpudelta":-42.43,"cpu":16.017762,"lo":0.745177,"hi":0.893876,"n":3},{"t":192,"ref":1.174316,"dev":0.878267,"delta":-25.21,"cpudelta":-57.71,"cpu":24.249055,"lo":0.876724,"hi":0.940156,"n":3}],"plain":[{"t":1,"ref":6.958361,"dev":5.815855,"delta":-16.42,"cpudelta":-16.37,"cpu":5.801288,"lo":5.793115,"hi":5.829648,"n":3},{"t":2,"ref":3.427569,"dev":2.88285,"delta":-15.89,"cpudelta":-17.75,"cpu":5.525386,"lo":2.858198,"hi":2.900455,"n":3},{"t":4,"ref":1.815782,"dev":1.528346,"delta":-15.83,"cpudelta":-17.4,"cpu":5.604539,"lo":1.503491,"hi":1.598738,"n":3},{"t":8,"ref":0.961871,"dev":0.806337,"delta":-16.17,"cpudelta":-17.16,"cpu":5.457298,"lo":0.78693,"hi":0.814213,"n":3},{"t":16,"ref":0.550678,"dev":0.513801,"delta":-6.7,"cpudelta":-16.32,"cpu":5.570797,"lo":0.496071,"hi":0.532816,"n":3},{"t":32,"ref":0.485331,"dev":0.477743,"delta":-1.56,"cpudelta":-16.9,"cpu":5.675007,"lo":0.474399,"hi":0.501764,"n":3},{"t":48,"ref":0.499462,"dev":0.501152,"delta":0.34,"cpudelta":-17.25,"cpu":5.971736,"lo":0.48668,"hi":0.512427,"n":3},{"t":64,"ref":0.560637,"dev":0.546966,"delta":-2.44,"cpudelta":-13.91,"cpu":6.480729,"lo":0.54055,"hi":0.606054,"n":3},{"t":96,"ref":0.631504,"dev":0.608066,"delta":-3.71,"cpudelta":-22.74,"cpu":6.254667,"lo":0.571971,"hi":0.611447,"n":3},{"t":128,"ref":0.707631,"dev":0.70552,"delta":-0.3,"cpudelta":-15.58,"cpu":6.987816,"lo":0.683143,"hi":0.794198,"n":3},{"t":192,"ref":0.78333,"dev":0.733862,"delta":-6.32,"cpudelta":-18.71,"cpu":6.990634,"lo":0.695665,"hi":0.765296,"n":3}],"high":[{"t":32,"ref":0.486561,"dev":0.484702,"delta":-0.38,"cpudelta":-16.49,"cpu":5.711568,"lo":0.473157,"hi":0.500267,"n":6},{"t":64,"ref":0.538153,"dev":0.54516,"delta":1.3,"cpudelta":-18.77,"cpu":6.238145,"lo":0.53668,"hi":0.565089,"n":6},{"t":128,"ref":0.704503,"dev":0.657268,"delta":-6.7,"cpudelta":-16.01,"cpu":7.000577,"lo":0.620358,"hi":0.680853,"n":6},{"t":192,"ref":0.707035,"dev":0.733494,"delta":3.74,"cpudelta":-15.07,"cpu":7.086221,"lo":0.598149,"hi":0.829737,"n":6}],"bgzf":[{"t":8,"ref":1.630421,"dev":1.462048,"delta":-10.33,"cpudelta":-7.63,"cpu":10.480009,"lo":1.454785,"hi":1.548982,"n":3},{"t":16,"ref":1.107469,"dev":1.035986,"delta":-6.45,"cpudelta":-7.34,"cpu":10.543857,"lo":1.02219,"hi":1.046447,"n":3},{"t":48,"ref":0.960537,"dev":0.93805,"delta":-2.34,"cpudelta":-7.48,"cpu":10.59195,"lo":0.927821,"hi":0.945868,"n":3},{"t":128,"ref":1.007463,"dev":1.005182,"delta":-0.23,"cpudelta":-6.63,"cpu":11.582218,"lo":0.959225,"hi":1.027841,"n":3}]};
+const $=id=>document.getElementById(id);
+const names={ld:"普通 VCF · 基因型 LD",plain:"普通 VCF · 七滤重编码",high:"普通 VCF · 6 轮复测",bgzf:"BGZF 输入 · 七滤重编码"};
+const extra=r=>percent(r.cpudelta);
+const seconds=v=>v.toFixed(4);
+const percent=v=>(v>0?"+":v<0?"−":"")+Math.abs(v).toFixed(2)+"%";
+const compare=v=>Math.abs(v)<=5?"tie":v>0?"slower":"faster";
+const desc={tie:"持平",slower:"较慢",faster:"较快"};
+let task="ld",rows,best,pick,index,left,spacing;
+function draw(){
+ const svg=$("chart"), width=svg.clientWidth, height=svg.clientHeight;
+ if(width<80||!rows)return;
+ const log=$("scale").value==="log";
+ const ymax=Math.max(...rows.map(r=>Math.max(r.hi,r.ref)));
+ const ymin=Math.min(...rows.map(r=>Math.min(r.lo,r.ref)));
+ const top=22,bottom=height-31,right=width-16;
+ left=width<460?31:40;
+ spacing=(right-left)/(rows.length-1);
+ const x=i=>left+spacing*i;
+ let ticks=[],y;
+ if(log){
+   const lo=Math.log(ymin)-.08,hi=Math.log(ymax)+.06;
+   y=v=>top+(hi-Math.log(v))*(bottom-top)/(hi-lo);
+   for(let e=Math.floor(Math.log10(ymin))-1;e<=Math.ceil(Math.log10(ymax));e++){
+     for(const m of [1,2,5]){
+       const v=m*10**e;
+       if(y(v)>=top-2&&y(v)<=bottom+2)ticks.push(+v.toPrecision(3));
+     }
+   }
+ }else{
+   const step=[.25,.5,1,2,4,5,10].find(v=>v>=ymax/6)||Math.ceil(ymax/6);
+   const high=Math.ceil(ymax/step)*step;
+   y=v=>bottom-(bottom-top)*v/high;
+   for(let v=0;v<=high;v+=step)ticks.push(v);
+ }
+ const pts=key=>rows.map((r,i)=>x(i)+","+y(r[key]));
+ const points=key=>pts(key).join(" ");
+ let markup=ticks.map(t=>`<path d="M${left} ${y(t)}H${right}" stroke="#e2e8ec"/><text x="${left-9}" y="${y(t)+4}" text-anchor="end">${t}</text>`).join("");
+ markup+=`<path d="M${left} ${bottom}H${right}" stroke="#99aab5"/>
+ <polygon points="${points('hi')} ${pts('lo').reverse().join(' ')}" fill="#a7dfcd" opacity=".7"/>
+ <line id="cursor" y1="${top-6}" y2="${bottom}" stroke="#137566" stroke-dasharray="3 3"/>
+ <polyline points="${points('ref')}" stroke="#7458bc" stroke-width="2.3" fill="none" stroke-dasharray="5 4"/>
+ <polyline points="${points('dev')}" stroke="#007665" stroke-width="2.5" fill="none"/>`;
+ rows.forEach((r,i)=>{
+   const a=x(i),b=y(r.dev),c=y(r.ref);
+   markup+=`<path d="M${a} ${y(r.lo)}V${y(r.hi)}" stroke="#32947d" stroke-width="2"/>
+   <rect x="${a-3.7}" y="${c-3.7}" width="7.4" height="7.4" fill="#fff" stroke="#7458bc" stroke-width="1.8"/>
+   <circle cx="${a}" cy="${b}" r="3.3" fill="#007665" stroke="#fff" stroke-width="1"/>
+   <text id="tick${i}" x="${a}" y="${bottom+20}" text-anchor="middle">${r.t}</text>`;
+ });
+ svg.innerHTML=markup+'<circle id="ring" r="7.5" fill="none" stroke="#007665" stroke-width="1.7"/>';
+ rows.forEach((r,i)=>r.y=y(r.dev));
+ select(index);
+}
+function select(i){
+ index=i;
+ const r=rows[i],kind=compare(r.delta);
+ $("range").value=i;
+ $("range").setAttribute("aria-valuetext",r.t+" 线程");
+ $("threads").textContent=r.t+" 线程";
+ $("badge").textContent=r===pick&&r!==best?"5% 内最小档":r===best?"耗时最短":"";
+ $("value").textContent=seconds(r.dev);
+ $("delta").textContent=percent(r.delta)+"　"+desc[kind];
+ $("delta").className=kind;
+ $("ref").textContent=seconds(r.ref)+" 秒";
+ $("low").textContent=seconds(r.lo)+" 秒";
+ $("high").textContent=seconds(r.hi)+" 秒";
+ $("repeat").textContent=extra(r);
+ for(const attr of ["x1","x2"])$("cursor").setAttribute(attr,left+spacing*i);
+ $("ring").setAttribute("cx",left+spacing*i);
+ $("ring").setAttribute("cy",r.y);
+ for(let j=0;j<rows.length;j++){
+   $("tick"+j).style.fontWeight=j===i?"750":"400";
+   $("tick"+j).style.fill=j===i?"#007665":"";
+   $("rows").children[j].classList.toggle("active",j===i);
+   $("rows").children[j].querySelector("button").setAttribute("aria-pressed",String(j===i));
+ }
+}
+function update(){
+ rows=data[task]; $("range").max=rows.length-1;
+ best=rows.reduce((a,b)=>a.dev<=b.dev?a:b);
+ pick=rows.find(r=>r.dev<=1.05*best.dev);
+ index=task==="ld"?0:rows.indexOf(pick);
+ for(const btn of document.querySelectorAll("[data-key]")){
+   btn.setAttribute("aria-pressed",String(task===btn.dataset.key));
+ }
+ $("title").textContent=names[task];
+ $("recommend").innerHTML=`本组已测档位中，优化版耗时最短的是 <strong>${best.t} 线程</strong>（${seconds(best.dev)} 秒）。`+(pick===best?"":`在最短中位耗时的 105% 以内，最小档为 <b>${pick.t} 线程</b>，耗时 <b>${seconds(pick.dev)} 秒</b>。`);
+ $("rows").innerHTML=rows.map((r,i)=>`<tr data-index="${i}">
+ <td><button aria-label="查看 ${r.t} 线程">${r.t}</button>${r===pick&&r!==best?'<span class="tag">5% 档</span>':r===best?'<span class="tag">最短</span>':''}</td>
+ <td>${seconds(r.ref)}</td><td>${seconds(r.dev)}</td>
+ <td class="${compare(r.delta)}">${percent(r.delta)}　${desc[compare(r.delta)]}</td>
+ <td>${seconds(r.lo)} – ${seconds(r.hi)}</td><td class="${compare(r.cpudelta)}">${extra(r)}</td><td>${r.cpu.toFixed(3)}</td></tr>`).join("");
+ draw();
+}
+for(const btn of document.querySelectorAll("[data-key]")){
+ btn.addEventListener("click",()=>{
+   task=btn.dataset.key;
+   update();
+ });
+}
+$("scale").addEventListener("change",draw);
+$("range").addEventListener("input",e=>select(+e.target.value));
+$("rows").addEventListener("click",e=>{
+ const tr=e.target.closest("tr");
+ if(tr)select(+tr.dataset.index);
+});
+$("chart").addEventListener("click",e=>{
+ const i=Math.round((e.clientX-$("chart").getBoundingClientRect().left-left)/spacing);
+ select(Math.min(rows.length-1,Math.max(i,0)));
+});
+window.addEventListener("resize",draw);
+window.addEventListener("beforeprint",draw);
+window.addEventListener("afterprint",draw);
+update();
+</script>
+</body>
+</html>

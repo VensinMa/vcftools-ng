@@ -36,19 +36,9 @@ gzip -dc "$work/source.recode.vcf.gz" >"$work/source.vcf"
 # may run. I/O and ordered-queue workers may overlap while blocked, but every
 # thread and child inherits the same N-CPU affinity. Cover the three text-input
 # shapes because their caller/worker sharing differs.
-shopt -s nullglob
-affinity_cpu_count() {
-    awk '/^Cpus_allowed_list:/{print $2}' "$1" | awk -F, '{
-        total=0
-        for (i=1; i<=NF; ++i) {
-            split($i, part, "-")
-            total += part[2] == "" ? 1 : part[2]-part[1]+1
-        }
-        print total
-    }'
-}
-
-available_cpus=$(affinity_cpu_count /proc/self/status)
+sampler="$(dirname "${BASH_SOURCE[0]}")/sample_thread_budget.py"
+python_bin=${PYTHON:-python3}
+available_cpus=$("$python_bin" -c 'import os; print(len(os.sched_getaffinity(0)))')
 if [[ ! "$available_cpus" =~ ^[1-9][0-9]*$ ]]; then
     echo "Could not determine the test process CPU allocation" >&2
     exit 1
@@ -74,81 +64,46 @@ dump_failure() {
     fi
 }
 
-tree_max_affinity_count() {
-    local root=$1
-    local maximum=0
-    local -a pending=("$root")
-    while ((${#pending[@]} > 0)); do
-        local index=$((${#pending[@]} - 1))
-        local pid=${pending[$index]}
-        unset 'pending[index]'
-        [[ -r "/proc/$pid/status" ]] || continue
-        local count
-        count=$(affinity_cpu_count "/proc/$pid/status")
-        if ((count > maximum)); then
-            maximum=$count
-        fi
-        local children_file="/proc/$pid/task/$pid/children"
-        if [[ -r "$children_file" ]]; then
-            local children
-            children=$(cat "$children_file" 2>/dev/null || true)
-            for child in $children; do
-                pending+=("$child")
-            done
-        fi
-    done
-    printf '%s\n' "$maximum"
-}
-
-run_and_sample() {
-    local budget=$1
+sample_command() {
+    local budget=$1 scenario=$2 prefix=$3
+    shift 3
     local effective
     effective=$(effective_budget "$budget")
-    local scenario=$2
-    shift 2
-    local prefix="$work/${scenario}-${budget}"
-    "$ng" "$@" --threads "$budget" --recode --out "$prefix" \
-        >"$prefix.stdout" 2>"$prefix.stderr" &
-    local pid=$!
-    local peak=0
-    local peak_affinity=0
-    while [[ -d "/proc/$pid/task" ]]; do
-        local tasks
-        tasks=$(tree_thread_count "$pid")
-        if ((tasks > peak)); then
-            peak=$tasks
-        fi
-        local affinity=0
-        affinity=$(tree_max_affinity_count "$pid" 2>/dev/null || true)
-        if [[ "$affinity" =~ ^[0-9]+$ ]] && ((affinity > peak_affinity)); then
-            peak_affinity=$affinity
-        fi
-    done
-    if ! wait "$pid"; then
-        sed -n '1,240p' "$prefix.stderr" >&2
-        return 1
+    local -a options=()
+    if [[ "$scenario" == auto-index ]] && ((effective > 1)); then
+        options+=(--expect-child)
     fi
-    # Worker pools may overlap while blocked on I/O or ordered queues. The
-    # process-wide affinity is the strict CPU budget: every thread and child
-    # inherits at most N runnable CPUs even when more waitable pthreads exist.
-    if ((peak_affinity > effective)); then
+    if ! "$python_bin" "$sampler" "${options[@]}" "$effective" "$prefix" \
+        "$ng" "$@" --threads "$budget" --out "$prefix"; then
         dump_failure \
-            "CPU budget exceeded: scenario=$scenario requested=$budget effective=$effective affinity=$peak_affinity" \
+            "Thread budget check failed: scenario=$scenario requested=$budget effective=$effective" \
             "$prefix.stderr"
         return 1
     fi
-    if ! grep -Fq "Requested threads: $budget" "$prefix.stderr" ||
-       ! grep -Fq "Effective threads: $effective" "$prefix.stderr"; then
+    if ! grep -Fxq "Requested threads: $budget" "$prefix.stderr" ||
+       ! grep -Fxq "Effective threads: $effective" "$prefix.stderr"; then
         dump_failure \
             "Missing thread-budget diagnostic: scenario=$scenario requested=$budget effective=$effective" \
             "$prefix.stderr"
         return 1
     fi
+}
+
+run_and_sample() {
+    local budget=$1 scenario=$2
+    shift 2
+    local prefix="$work/${scenario}-$budget"
+    sample_command "$budget" "$scenario" "$prefix" "$@" --recode
     if ! grep -Fq 'Output compression threads:' "$prefix.stderr"; then
         grep -Fq 'VCF compression ' "$prefix.stderr"
     fi
     if ! grep -Fq 'Coordinator threads:' "$prefix.stderr"; then
         grep -Fq 'BCF serialization ' "$prefix.stderr"
+    fi
+    if [[ "$scenario" == plain ]]; then
+        # The reference was written synchronously with default shard sizes.
+        # Compare block boundaries, headers and EOF as well as decoded rows.
+        cmp "$input" "$prefix.recode.vcf.gz"
     fi
     gzip -dc "$prefix.recode.vcf.gz" >"$prefix.vcf"
     if [[ "$scenario" == general-bgzf ]]; then
@@ -162,76 +117,11 @@ run_and_sample() {
     fi
 }
 
-# Count the root process and every live descendant.  Automatic index builds
-# execute bcftools as a child, so sampling only /proc/$pid/task would miss a
-# duplicated subprocess thread pool.
-tree_thread_count() {
-    local root=$1
-    local total=0
-    local -a pending=("$root")
-    while ((${#pending[@]} > 0)); do
-        local index=$((${#pending[@]} - 1))
-        local pid=${pending[$index]}
-        unset 'pending[index]'
-        local task_paths=("/proc/$pid/task"/*)
-        if [[ ! -d "/proc/$pid/task" ]]; then
-            continue
-        fi
-        total=$((total + ${#task_paths[@]}))
-        local children_file="/proc/$pid/task/$pid/children"
-        if [[ -r "$children_file" ]]; then
-            local children
-            children=$(cat "$children_file" 2>/dev/null || true)
-            for child in $children; do
-                pending+=("$child")
-            done
-        fi
-    done
-    printf '%s\n' "$total"
-}
-
 run_and_sample_output() {
-    local budget=$1
-    local effective
-    effective=$(effective_budget "$budget")
-    local scenario=$2
-    local suffix=$3
+    local budget=$1 scenario=$2 suffix=$3
     shift 3
-    local prefix="$work/${scenario}-${budget}"
-    "$ng" "$@" --threads "$budget" --out "$prefix" \
-        >"$prefix.stdout" 2>"$prefix.stderr" &
-    local pid=$!
-    local peak=0
-    local peak_affinity=0
-    while [[ -d "/proc/$pid/task" ]]; do
-        local tasks
-        tasks=$(tree_thread_count "$pid")
-        if ((tasks > peak)); then
-            peak=$tasks
-        fi
-        local affinity=0
-        affinity=$(tree_max_affinity_count "$pid" 2>/dev/null || true)
-        if [[ "$affinity" =~ ^[0-9]+$ ]] && ((affinity > peak_affinity)); then
-            peak_affinity=$affinity
-        fi
-    done
-    if ! wait "$pid"; then
-        sed -n '1,240p' "$prefix.stderr" >&2
-        return 1
-    fi
-    if ((peak_affinity > effective)); then
-        dump_failure \
-            "CPU budget exceeded: scenario=$scenario requested=$budget effective=$effective affinity=$peak_affinity" \
-            "$prefix.stderr"
-        return 1
-    fi
-    if ! grep -Fq "Requested threads: $budget" "$prefix.stderr" ||
-       ! grep -Fq "Effective threads: $effective" "$prefix.stderr"; then
-        dump_failure \
-            "Missing thread-budget diagnostic: scenario=$scenario requested=$budget effective=$effective" \
-            "$prefix.stderr"
-        return 1
-    fi
+    local prefix="$work/${scenario}-$budget"
+    sample_command "$budget" "$scenario" "$prefix" "$@"
     if ((budget == 1)); then
         cp "$prefix$suffix" "$work/$scenario.reference"
     else
@@ -247,7 +137,8 @@ for budget in 1 2 4 8; do
     # Ordinary gzip can only stream and therefore exercises the fused
     # HTSlib-reader/compute/output allocation at every budget.
     run_and_sample "$budget" gzip-stream --gzvcf "$work/input.vcf.gz"
-    run_and_sample "$budget" plain --vcf "$plain"
+    VCFTOOLS_NG_TEST_PLAIN_SHARD_BYTES=65536 \
+        run_and_sample "$budget" plain --vcf "$plain"
 done
 
 # An unindexed BGZF recode invokes bcftools to construct CSI at two or more
@@ -277,8 +168,8 @@ done
 
 # Exercise output serialization/compression, two-input comparison, and the
 # post-scan LD/PCA pools. Their one-thread outputs are independent goldens;
-# every higher budget must preserve exact bytes while never exceeding N live
-# threads across the process tree.
+# every higher budget must preserve exact bytes while never exceeding N
+# runnable CPUs across the process tree.
 for budget in 1 2 4 8; do
     run_and_sample_output "$budget" bcf-output .recode.bcf \
         --bcf "$work/input.bcf" --recode-bcf --recode-INFO-all

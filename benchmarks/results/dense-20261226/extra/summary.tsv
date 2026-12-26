@@ -1,0 +1,7 @@
+format	threads	repeats	control_backend	dev_backend	control_s	dev_s	change_pct	speedup	control_cpu_s	dev_cpu_s	trend
+bcf	16	3	indexed-regions	indexed-regions	1.089913	1.086172	-0.34	1.003	6.430640	6.546487	tie
+bcf	48	3	indexed-regions	indexed-regions	1.102375	1.067471	-3.17	1.033	6.937590	6.979419	tie
+bcf	128	3	indexed-regions	indexed-regions	1.385817	1.363614	-1.60	1.016	8.018159	7.895399	tie
+gzvcf	16	3	indexed-regions	indexed-regions	1.296148	1.295970	-0.01	1.000	11.564210	11.733911	tie
+gzvcf	48	3	indexed-regions	indexed-regions	1.004455	0.961646	-4.26	1.045	12.032704	11.864322	tie
+gzvcf	128	3	indexed-regions	indexed-regions	1.044831	1.005714	-3.74	1.039	12.959827	13.065999	tie

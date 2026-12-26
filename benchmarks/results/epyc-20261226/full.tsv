@@ -1,0 +1,3 @@
+variant	threads	wall_s	user_s	sys_s	cpu_pct	rss_kib	voluntary_cs	involuntary_cs	backend	shards	kept	total	output_bytes	binary_sha256
+control	96	56.87	471.456	141.871	1078.693	20634364	67174	4134	fast-filter-recode-indexed-bgzf	779	5425725	11230392	59434159204	ea961dea63563d7b0c5a023a1d704944f35cecf038658eb658b68518a8426d1a
+dev	96	46.78	464.143	126.902	1263.759	20602136	9062	3130	fast-filter-recode-indexed-bgzf	779	5425725	11230392	59434159204	89f2349699fb2aa05d9da10e612824512a1ec5fbeeaa981b702fa52320b6eed0

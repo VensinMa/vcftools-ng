@@ -1,0 +1,9 @@
+format	workload	threads	repeats	original_s	control_s	dev_s	delta_pct	dev_min_s	dev_max_s	vs_original	vs_dev_t1	dev_cpu_pct	dev_max_mib	control_vcs	dev_vcs
+bcf	counts	8	1	7.16	-	1.3099	-	1.3099	1.3099	5.47	-	329.9	233.4	-	3619
+bcf	counts	16	1	7.16	-	0.8455	-	0.8455	0.8455	8.47	-	575.7	518.9	-	6007
+bcf	recode	8	1	70.68	-	4.2056	-	4.2056	4.2056	16.81	-	374.9	102.8	-	49629
+bcf	recode	16	1	70.68	-	1.4699	-	1.4699	1.4699	48.09	-	1108.3	116.0	-	50928
+vcf	counts	8	1	6.63	-	0.3315	-	0.3315	0.3315	20.00	-	727.0	2401.6	-	60
+vcf	counts	16	1	6.63	-	0.1736	-	0.1736	0.1736	38.20	-	1390.5	2400.2	-	118
+vcf	recode	8	1	70.86	-	0.9662	-	0.9662	0.9662	73.34	-	678.1	2715.3	-	74
+vcf	recode	16	1	70.86	-	0.5452	-	0.5452	0.5452	129.97	-	1226.2	2854.6	-	222

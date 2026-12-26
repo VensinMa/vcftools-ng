@@ -1,0 +1,15 @@
+case	variant	processes	requests	rounds	median_ms	p90_ms	mad_ms	slowest_ms	cpu_ms	rows_per_s	min_physical	overlap_batches	adjusted	remapped	comparisons
+large-bcf-late-2	integrated	2	auto,auto	5	1034.27	1158.605	39.977	853.271	62679.646	4447582	96	5	0	0	50
+large-bcf-late-2	candidate	2	auto,auto	5	936.766	967.067	13.507	756.495	62534.285	4910510	96	5	5	5	50
+large-bcf-late-4	candidate	4	auto,auto,auto,auto	5	1704.248	1823.732	47.594	1274.311	128456.177	5398276	96	5	20	20	100
+large-bcf-late-4	integrated	4	auto,auto,auto,auto	5	2447.054	2695.091	160.573	2023.278	121885.666	3759622	96	5	0	0	100
+large-bcf-auto-4	integrated	4	auto,auto,auto,auto	5	1454.105	1468.046	13.941	1453.345	126189.431	6326914	96	0	0	0	100
+large-bcf-auto-4	candidate	4	auto,auto,auto,auto	5	1448.625	1695.037	17.656	1447.068	126259.632	6350851	96	0	0	0	100
+large-bgzf-late-2	candidate	2	auto,auto	5	1385.112	1421.723	10.508	1204.287	98696.321	3321030	96	5	5	5	50
+large-bgzf-late-2	integrated	2	auto,auto	5	1440.497	1563.517	66.844	1260.41	98213.178	3193341	96	5	0	0	50
+large-bgzf-late-4	integrated	4	auto,auto,auto,auto	5	3554.195	3624.295	63.646	3129.285	189914.629	2588490	96	5	0	0	100
+large-bgzf-late-4	candidate	4	auto,auto,auto,auto	5	2621.465	2671.868	19.745	2277.341	203184.44	3509488	96	5	20	20	100
+large-bgzf-auto-4	candidate	4	auto,auto,auto,auto	5	2284.967	2291.562	3.791	2284.967	199763.954	4026317	96	0	0	0	100
+large-bgzf-auto-4	integrated	4	auto,auto,auto,auto	5	2276.878	2410.528	20.543	2275.808	196481.753	4040620	96	0	0	0	100
+large-formats-4	integrated	4	auto,24,auto,24	5	4276.148	4320.004	25.535	4106.109	152313.787	2151469	96	5	0	0	100
+large-formats-4	candidate	4	auto,24,auto,24	5	2581.441	3837.757	19.69	2321.098	159098.762	3563901	96	5	10	10	100

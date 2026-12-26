@@ -1,0 +1,26 @@
+{
+  "benchmark": "compatibility only",
+  "candidate": "f91fda0b300f85da06281c4a5a93a7922d9a7cb45fbe5206fbad01595579d35a",
+  "original": "8950bcdc1900e6c86df93c39502d46752ec5bdaa01426b86f56cbe94c14fae15",
+  "lock_sha256": "2758de9f4de8eeea72b8a4c2d9f549f16a7e9da6115ccff66841abb17ab14adc",
+  "options": [
+    "--min-alleles",
+    "2",
+    "--max-alleles",
+    "2",
+    "--minGQ",
+    "10",
+    "--minQ",
+    "30",
+    "--min-meanDP",
+    "7",
+    "--max-missing",
+    "0.9",
+    "--maf",
+    "0.1",
+    "--recode",
+    "--recode-INFO-all",
+    "--stdout"
+  ],
+  "runner": "da8730ffb71d1d7f5a967b19a37c916944712eaf5baff30424f8f4fa68e326c0"
+}

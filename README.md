@@ -7,12 +7,24 @@ VCF filtering, statistics, population analyses, and recoding workloads.
 
 **Recommended release:** [v0.14.3 — Strict CPU Budget Recovery](https://github.com/VensinMa/vcftools-ng/releases/tag/v0.14.3)
 
+**Development build `1.0.0-dev` is unreleased.** See the
+[roadmap](docs/roadmap-v1.0.0.zh-CN.md) and
+[indexed reading and multi-process benchmarks](benchmarks/results/dispatch-20261226/README.zh-CN.md)
+(both in Chinese).
+
 vcftools-ng keeps VCFtools-style commands and exact scientific output where
 compatibility is claimed, while using HTSlib, workload-specific parsers,
 bounded parallel pipelines, and adaptive input backends. Performance depends
 on the command, input format, storage, sample count, and thread count; the
 tables below report representative measured workloads rather than a universal
 speedup claim.
+
+> **[Development performance baseline](docs/server-baseline.zh-CN.md)** (in Chinese)
+>
+> Development comparisons use the same inputs and options on a dual-socket
+> AMD EPYC 7A23 server. We record each build’s automatic budget and compare
+> matching explicit requests. Historical timings and speedups below come
+> from the Intel Core i9-14900KF workstation.
 
 ## What gets faster?
 
@@ -131,7 +143,7 @@ segments. Use one sample ID per line in each population file.
 |---|---|---|
 | `--recode` file output | Deterministic BGZF VCF: `PREFIX.recode.vcf.gz` | Use `--recode-vcf` for uncompressed `PREFIX.recode.vcf` |
 | Input backend/index | Adaptive by format, workload, storage, and effective threads | Advanced diagnostics: `--input-backend stream\|plain\|indexed` |
-| Threads | Detect scheduler, affinity, cgroup, and hardware limits; automatic maximum 128 | `--threads N` / `-t N` restricts the complete process tree to at most N runnable CPUs; I/O-waiting workers may overlap without increasing CPU capacity |
+| Threads | Released build caps automatic selection at 128. See the development exception below. | `--threads N` or `-t N` sets a CPU ceiling for the entire process tree |
 | Run log | `PREFIX.log` is written and terminal diagnostics remain enabled | `--log-file FILE` or `--no-log-file` |
 | Multiple outputs | Compatible analyses share one scan | List all required output parameters in one command |
 | Failed output | Scientific files are staged and published transactionally | No override; pre-existing destinations are preserved on failure |
@@ -173,7 +185,7 @@ and inherited Original quirks, use the
 
 | Option | Default | Purpose |
 |---|---|---|
-| `--threads N`, `-t N` | Automatic, capped at 128 | Strict shared CPU budget for the complete pipeline, including BGZF output compression |
+| `--threads N`, `-t N` | Automatic | Input, computation and BGZF output compression share one CPU budget |
 | `--input FILE` | — | Auto-detect VCF, BGZF VCF, or BCF |
 | `--recode-vcf-gz` | Off | Explicit deterministic BGZF VCF output |
 | `--recode-vcf` | Off | Explicit uncompressed VCF output |
@@ -188,15 +200,27 @@ output suffixes, defaults, and examples.
 ## Recommended settings
 
 - Keep `--input-backend auto` unless diagnosing a backend.
-- Omit `--threads` when scheduler/cgroup limits are correct; otherwise set it
-  to the CPU allocation actually granted to the job, not the server total.
-- `--threads N` is a process-tree CPU ceiling, not a pthread-count promise.
-  On Linux the process and automatic bcftools children are restricted to at
-  most N allowed CPUs. Input/output workers may overlap while blocked on I/O
-  or ordered queues, but cannot execute on more than N cores. Explicit
-  values may exceed 128 on large servers but are intersected with the actual
-  scheduler/cgroup/affinity allocation; only automatic detection is capped at
-  128. Resource-planning invariants are tested through 65,536 logical threads.
+- Omit `--threads` for normal use. The development build prefers physical
+  cores on Linux and usually caps the budget at 128 logical CPUs. Independent
+  commands from the same user with the same inherited CPU mask and allocation
+  coordinate automatically. Each prefers a single NUMA node when it fits.
+  A lone job spanning multiple nodes divides the work across them.
+  Use a distinct output prefix for each job. No launcher, environment settings
+  or memory binding are needed. See the [server measurements](benchmarks/results/dispatch-20261226/README.zh-CN.md).
+- The development build can automatically use all 64–192 visible logical CPUs
+  only when coordination succeeds and the process is alone in its group at
+  startup. The allocation must cover the full mask with two visible hardware
+  threads per core (SMT2), even on a single socket. This requires an indexed
+  BGZF VCF on non-rotational storage with at least 64 MiB of compressed data
+  per logical CPU. Run only `--counts` across all samples on the automatic
+  backend with no region, frequency, genotype or depth filters. The fastest
+  setting depends on the host and workload.
+- `--threads N` or `-t N` uses the smaller of N and the available allocation,
+  which can exceed 128. Concurrent jobs can change the CPU selection without
+  reducing an explicit budget. Both modes respect
+  scheduler, CPU affinity, cgroup and hardware limits. On Linux the process
+  and automatic bcftools children share the CPU ceiling. Workers waiting on
+  I/O can overlap. Resource planning is tested through 65,536 logical threads.
 - Prefer `--recode` (BGZF) to avoid very large plain-VCF writes, especially on
   HDD storage. Use `--recode-vcf` only when another tool requires plain VCF.
 - Add `--recode-INFO-all` when all input INFO annotations must be retained.

@@ -1,11 +1,118 @@
-# Subset benchmark
+# Server development performance
+
+[Indexed statistics and automatic multi-process scheduling](results/dispatch-20261226/README.zh-CN.md)
+cover the current 1.0.0 development build. [Open the offline report](results/dispatch-20261226/report.html).
+The reading comparison starts with the previous development build. The scheduling
+comparison starts with both reading changes already applied. Run
+`python3 -B benchmarks/results/dispatch-20261226/verify.py` to check the evidence offline.
+
+- [check-dispatch-chromosomes.py](check-dispatch-chromosomes.py) extracts two complete
+  chromosomes and runs the original VCFtools 0.1.17 separately for each output.
+- [run-dispatch.py](run-dispatch.py) measures independent commands. The observer
+  checks parent-thread CPU masks without changing them. Each batch ends at the
+  last wait4, before checking all five output files per command. The spacing of
+  staggered jobs is part of the elapsed time.
+- [confirm-dispatch.py](confirm-dispatch.py) revisits short single and concurrent
+  jobs with rotating case order. [run-dispatch-mixed.py](run-dispatch-mixed.py)
+  combines a large BCF scan, a filtered recode, a small counts job and a plain
+  VCF scan. These runs have their own summaries, separate from the main sweep.
+- [compare-dispatch-placement.py](compare-dispatch-placement.py) isolates reader
+  placement by shared L3 cache. Both builds already coordinate processes. It
+  checks standalone default and 64-thread jobs and runs both together.
+- [compare-dispatch-defaults.py](compare-dispatch-defaults.py) alternates omitted
+  thread counts with an equal manual split of the same 96 physical cores. Both
+  use the same build. It checks actual CPU masks and reports how often automatic
+  assignments match the explicit per-process budgets without sharing a core.
+- [compare-dispatch-arrivals.py](compare-dispatch-arrivals.py) compares both
+  launch orders of default and explicit jobs, including a small scan joining
+  a scan of a separate, larger file. The timings include any launch interval.
+  Pass `--preceding` to isolate how idle SMT siblings and L3 groups are
+  assigned to the default job alongside a single explicit request.
+- [check-dispatch-limits.py](check-dispatch-limits.py) checks per-thread masks,
+  sparse allocations, visible SMT siblings, job and descriptor limits, and BCF
+  without an index. It sets restrictions on its own test children.
+- [check-dispatch-recovery.py](check-dispatch-recovery.py) watches reader affinity
+  through the arrival and forced exit of a child blocked on a private sample FIFO.
+  It verifies the same readers recover their startup range and checks all five
+  outputs of each surviving scan against the original reference files.
+- [check-dispatch-stress.py](check-dispatch-stress.py) generates deterministic
+  VCF and BCF fixtures, compares indexed and single-threaded stream results,
+  and replaces workers in groups of up to 96 real processes. These untimed
+  checks need the three development binaries and bcftools, with no external
+  sample data.
+
+[The v1.0.0 development series](../docs/roadmap-v1.0.0.zh-CN.md) measures default
+invocations and explicit thread budgets separately.
+[Results](results/v1-20261226/README.zh-CN.md) and [interactive plots](results/v1-20261226/report.html)
+use alternating pairs of frozen builds on the same EPYC host.
+Use [run-v1-matrix.py](run-v1-matrix.py) to repeat a sweep and
+`python3 -B benchmarks/results/v1-20261226/verify.py` to verify the published data offline.
+
+[Default CLI thread allocation and BGZF recoding](results/defaults-20261226/README.zh-CN.md)
+cover the previous EPYC build. [View the offline charts](results/defaults-20261226/report.html).
+[run-defaults.py](run-defaults.py) starts independent processes without CPU binding or
+thread flags. [check-default-recode.py](check-default-recode.py) tests default compressed VCFs.
+Use `python3 benchmarks/results/defaults-20261226/verify.py` for offline checks.
+
+[Whole chromosomes, sample recoding and concurrent jobs](results/chromosomes-20261226/README.zh-CN.md)
+cover the preceding EPYC build. The [offline report](results/chromosomes-20261226/report.html)
+shows the paired and concurrent sweeps. Use [run-chromosomes.py](run-chromosomes.py)
+for the 11.23M and 230k fixtures and [run-batch-placement.py](run-batch-placement.py)
+for disjoint physical CPU allocations. The optional [Linux launcher](../tools/numa_batch.py)
+uses a trusted JSON list of argument arrays and accepts `--plan` for a dry run.
+Run `python3 benchmarks/results/chromosomes-20261226/verify.py` to audit the tables.
+
+[Sample ratios, NUMA and high-thread stability](results/scaling-20261226/README.zh-CN.md)
+cover the preceding EPYC build. The [offline charts](results/scaling-20261226/report.html)
+show per-round wall times and throughput. Use [run-scaling.py](run-scaling.py) with the
+locked 230k BGZF fixture, [run-selection.py](run-selection.py) for the paired 2.3M
+sweep and [run-numa.py](run-numa.py) for per-thread affinity checks on this host.
+The [independent oracle check](check-scaling-oracles.py) uses original VCFtools 0.1.17.
+Run `python3 benchmarks/results/scaling-20261226/verify.py` to audit the published tables.
+
+[Sparse positions and sample subsets](results/selection-20261226/README.zh-CN.md)
+cover the preceding EPYC build. [Interactive timings](results/selection-20261226/report.html)
+compare three paired rounds per thread count on 2.3 million records. Run
+[the selection benchmark](run-selection.py) outside the repository with the
+recovered fixtures. [The untimed grid](check-selection-grid.py) independently
+regenerates the VCFtools 0.1.17 references for the 230k-site input.
+
+[Adaptive compression, LD scheduling, concurrency and large-file verification](results/adaptive-20261226/README.zh-CN.md)
+cover the preceding EPYC build. Use [the offline charts](results/adaptive-20261226/report.html)
+to compare throughput, wall time and CPU time. Recheck archived throughput with
+`./benchmarks/run-concurrent.py --verify benchmarks/results/adaptive-20261226/concurrent`.
+The [fixture recovery guide](../docs/legacy-fixture-recovery.zh-CN.md)
+includes the independent Original oracles and the outstanding GATK inputs.
+
+Use [the EPYC baseline](../docs/server-baseline.zh-CN.md). Verify its
+three-format, 11-thread-count results with `./benchmarks/server-baseline.py verify`.
+The previous computer's times and version-specific drivers are for historical
+reproduction only. Keep their outputs separate from all new measurements.
+
+Use [run-ld-matrix.py](run-ld-matrix.py) for interleaved W13 genotype LD
+comparisons on the same server. See [the LD and recoding report](results/ld-20261226/README.zh-CN.md)
+for the previous plain VCF series. The [compressed LD and write queue report](results/bgzf-20261226/README.zh-CN.md)
+documents the preceding server builds and their output checks. Use
+[prepare-ld-spread.py](prepare-ld-spread.py) to isolate the effect of
+coordinate distribution on the indexed reader. To check a fresh W13 run
+and print its paired medians, use `./benchmarks/summarize-ld-matrix.py <run-directory>`.
+The synthetic coordinates in the spread fixture
+are only for performance and compatibility testing.
+
+See [indexed LD and BGZF output](results/dense-20261226/README.zh-CN.md)
+for the preceding paired comparison. [run-dense-matrix.py](run-dense-matrix.py)
+checks real intervals, uniform coordinates, or compressed output against
+the locked inputs and reference files. Verify a run offline with
+`./benchmarks/summarize-dense-matrix.py <run-directory>`. The LD comparison
+uses at least two threads because the one-thread backend scans a stream.
+
+## Historical subset benchmark
 
 The permanent optimization workflow is documented in
-[`docs/benchmark-workflow.md`](../docs/benchmark-workflow.md). Daily
-development uses only BGZF+TBI, Plain VCF, and the BCF adaptive streaming
+[`docs/benchmark-workflow.md`](../docs/benchmark-workflow.md). The 2.3M compatibility gate covers BGZF+TBI, Plain VCF, and the BCF adaptive streaming
 full-scan path through `run-development-gate.sh`, reusing hash-locked Original
-outputs and timings. The BCF row uses the default `auto` policy and verifies
-that it selects the streaming backend.
+outputs for correctness. Cross-host speedups are disabled. The BCF row uses
+the default `auto` policy and verifies that it selects the streaming backend.
 The complete four-scenario matrix is reserved for an explicitly authorized
 release candidate: BGZF+TBI, BGZF+automatic-CSI, Plain VCF, and adaptive BCF.
 
@@ -18,10 +125,9 @@ computation shapes without their own measurements.
 
 ## Policy
 
-Until the implementation reaches a mature compatibility milestone, benchmarks
-use only the real 2,300,000-record subset. It contains exactly 100,000 records
+The original compatibility loop used the real 2,300,000-record subset. It contains exactly 100,000 records
 from each of chromosomes `chr1` through `chr23` and all 412 samples. The full
-11,230,392-record dataset is not part of the current benchmark loop.
+11,230,392-record dataset is covered separately in the whole-chromosome sweep above.
 
 All reported `vcftools-ng` outputs were checked byte for byte with `cmp`
 against files produced by VCFtools 0.1.17.

@@ -1,0 +1,497 @@
+{
+  "utc": "2026-12-26T15:24:08.033897+00:00",
+  "suite": "concurrent",
+  "plan": {
+    "bcf-auto-1": {
+      "inputs": [
+        "bcf"
+      ],
+      "requests": [
+        0
+      ],
+      "spacing_ms": 0
+    },
+    "bcf-manual-1": {
+      "inputs": [
+        "bcf"
+      ],
+      "requests": [
+        96
+      ],
+      "spacing_ms": 0
+    },
+    "bcf-auto-2": {
+      "inputs": [
+        "bcf",
+        "bcf"
+      ],
+      "requests": [
+        0,
+        0
+      ],
+      "spacing_ms": 0
+    },
+    "bcf-manual-2": {
+      "inputs": [
+        "bcf",
+        "bcf"
+      ],
+      "requests": [
+        48,
+        48
+      ],
+      "spacing_ms": 0
+    },
+    "bcf-late-2": {
+      "inputs": [
+        "bcf",
+        "bcf"
+      ],
+      "requests": [
+        0,
+        0
+      ],
+      "spacing_ms": 36
+    },
+    "bcf-auto-4": {
+      "inputs": [
+        "bcf",
+        "bcf",
+        "bcf",
+        "bcf"
+      ],
+      "requests": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "spacing_ms": 0
+    },
+    "bcf-manual-4": {
+      "inputs": [
+        "bcf",
+        "bcf",
+        "bcf",
+        "bcf"
+      ],
+      "requests": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "spacing_ms": 0
+    },
+    "bcf-late-4": {
+      "inputs": [
+        "bcf",
+        "bcf",
+        "bcf",
+        "bcf"
+      ],
+      "requests": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "spacing_ms": 36
+    },
+    "bcf-auto-8": {
+      "inputs": [
+        "bcf",
+        "bcf",
+        "bcf",
+        "bcf",
+        "bcf",
+        "bcf",
+        "bcf",
+        "bcf"
+      ],
+      "requests": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "spacing_ms": 0
+    },
+    "bcf-manual-8": {
+      "inputs": [
+        "bcf",
+        "bcf",
+        "bcf",
+        "bcf",
+        "bcf",
+        "bcf",
+        "bcf",
+        "bcf"
+      ],
+      "requests": [
+        12,
+        12,
+        12,
+        12,
+        12,
+        12,
+        12,
+        12
+      ],
+      "spacing_ms": 0
+    },
+    "bcf-late-8": {
+      "inputs": [
+        "bcf",
+        "bcf",
+        "bcf",
+        "bcf",
+        "bcf",
+        "bcf",
+        "bcf",
+        "bcf"
+      ],
+      "requests": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "spacing_ms": 36
+    },
+    "bcf-mixed-4": {
+      "inputs": [
+        "bcf",
+        "bcf",
+        "bcf",
+        "bcf"
+      ],
+      "requests": [
+        0,
+        24,
+        0,
+        24
+      ],
+      "spacing_ms": 0
+    },
+    "bcf-different-5": {
+      "inputs": [
+        "bcf",
+        "bcf",
+        "bcf",
+        "bcf",
+        "bcf"
+      ],
+      "requests": [
+        32,
+        24,
+        20,
+        12,
+        8
+      ],
+      "spacing_ms": 0
+    },
+    "bcf-manual-late-4": {
+      "inputs": [
+        "bcf",
+        "bcf",
+        "bcf",
+        "bcf"
+      ],
+      "requests": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "spacing_ms": 18
+    },
+    "bgzf-auto-1": {
+      "inputs": [
+        "bgzf"
+      ],
+      "requests": [
+        0
+      ],
+      "spacing_ms": 0
+    },
+    "bgzf-manual-1": {
+      "inputs": [
+        "bgzf"
+      ],
+      "requests": [
+        96
+      ],
+      "spacing_ms": 0
+    },
+    "bgzf-auto-2": {
+      "inputs": [
+        "bgzf",
+        "bgzf"
+      ],
+      "requests": [
+        0,
+        0
+      ],
+      "spacing_ms": 0
+    },
+    "bgzf-manual-2": {
+      "inputs": [
+        "bgzf",
+        "bgzf"
+      ],
+      "requests": [
+        48,
+        48
+      ],
+      "spacing_ms": 0
+    },
+    "bgzf-late-2": {
+      "inputs": [
+        "bgzf",
+        "bgzf"
+      ],
+      "requests": [
+        0,
+        0
+      ],
+      "spacing_ms": 36
+    },
+    "bgzf-auto-4": {
+      "inputs": [
+        "bgzf",
+        "bgzf",
+        "bgzf",
+        "bgzf"
+      ],
+      "requests": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "spacing_ms": 0
+    },
+    "bgzf-manual-4": {
+      "inputs": [
+        "bgzf",
+        "bgzf",
+        "bgzf",
+        "bgzf"
+      ],
+      "requests": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "spacing_ms": 0
+    },
+    "bgzf-late-4": {
+      "inputs": [
+        "bgzf",
+        "bgzf",
+        "bgzf",
+        "bgzf"
+      ],
+      "requests": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "spacing_ms": 36
+    },
+    "bgzf-auto-8": {
+      "inputs": [
+        "bgzf",
+        "bgzf",
+        "bgzf",
+        "bgzf",
+        "bgzf",
+        "bgzf",
+        "bgzf",
+        "bgzf"
+      ],
+      "requests": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "spacing_ms": 0
+    },
+    "bgzf-manual-8": {
+      "inputs": [
+        "bgzf",
+        "bgzf",
+        "bgzf",
+        "bgzf",
+        "bgzf",
+        "bgzf",
+        "bgzf",
+        "bgzf"
+      ],
+      "requests": [
+        12,
+        12,
+        12,
+        12,
+        12,
+        12,
+        12,
+        12
+      ],
+      "spacing_ms": 0
+    },
+    "bgzf-late-8": {
+      "inputs": [
+        "bgzf",
+        "bgzf",
+        "bgzf",
+        "bgzf",
+        "bgzf",
+        "bgzf",
+        "bgzf",
+        "bgzf"
+      ],
+      "requests": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "spacing_ms": 36
+    },
+    "bgzf-mixed-4": {
+      "inputs": [
+        "bgzf",
+        "bgzf",
+        "bgzf",
+        "bgzf"
+      ],
+      "requests": [
+        0,
+        24,
+        0,
+        24
+      ],
+      "spacing_ms": 0
+    },
+    "bgzf-different-5": {
+      "inputs": [
+        "bgzf",
+        "bgzf",
+        "bgzf",
+        "bgzf",
+        "bgzf"
+      ],
+      "requests": [
+        32,
+        24,
+        20,
+        12,
+        8
+      ],
+      "spacing_ms": 0
+    },
+    "bgzf-manual-late-4": {
+      "inputs": [
+        "bgzf",
+        "bgzf",
+        "bgzf",
+        "bgzf"
+      ],
+      "requests": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "spacing_ms": 18
+    },
+    "formats-mixed-4": {
+      "inputs": [
+        "bcf",
+        "bgzf",
+        "bcf",
+        "bgzf"
+      ],
+      "requests": [
+        0,
+        16,
+        0,
+        32
+      ],
+      "spacing_ms": 0
+    },
+    "formats-manual-4": {
+      "inputs": [
+        "bcf",
+        "bgzf",
+        "bcf",
+        "bgzf"
+      ],
+      "requests": [
+        32,
+        24,
+        16,
+        24
+      ],
+      "spacing_ms": 0
+    }
+  },
+  "options": [
+    "--freq",
+    "--counts",
+    "--site-depth",
+    "--site-mean-depth",
+    "--missing-site"
+  ],
+  "rounds": 5,
+  "runner": "9a302b822b72fbcf8cab228f7cba6c8a1568143d8374fff8dd07e55e6ddcfcab",
+  "binaries": {
+    "integrated": "e4a4d5f2a34932400612c679575e5acaf36c6e78e32ef315c76e54ec2e51d6a5",
+    "candidate": "aef302cb5088d25fb873c50d314a2b938d56ed5bd9006947fbba84cd387fa2ff"
+  },
+  "cpus": "0-191",
+  "expected": {
+    "bcf": {
+      "frq": "3cadca9ea67699fe861e77055a46c489f7b42c6188c3f1337f10076d665771e1",
+      "frq.count": "d570b1be69cfded0946c95fa2375230c9859c5be3f2d1b55a7d6e520ce294815",
+      "ldepth": "3187bf857ab5ce551fd5bbe39fd4a19d1c43a03136e029cc65dffa83a3a30c64",
+      "ldepth.mean": "9d3c24c3e0187938b92ee3439f018fafb1f0e5c6422470d3285df069c09617be",
+      "lmiss": "463f913106100fd17028bd83a0366fee19d4af95653d20d7126e61f86553f454"
+    },
+    "bgzf": {
+      "frq": "3cadca9ea67699fe861e77055a46c489f7b42c6188c3f1337f10076d665771e1",
+      "frq.count": "d570b1be69cfded0946c95fa2375230c9859c5be3f2d1b55a7d6e520ce294815",
+      "ldepth": "3187bf857ab5ce551fd5bbe39fd4a19d1c43a03136e029cc65dffa83a3a30c64",
+      "ldepth.mean": "9d3c24c3e0187938b92ee3439f018fafb1f0e5c6422470d3285df069c09617be",
+      "lmiss": "463f913106100fd17028bd83a0366fee19d4af95653d20d7126e61f86553f454"
+    }
+  },
+  "inputs": {
+    "bcf": "5da4ca77065951a8bc5bdb2f5ffea96baa2addd1064b0b7be42bd32c721d6156",
+    "bcf-index": "3201d49da118861bdef97ee731a21dea248c793cd80e707fdd392f04b3c20ff9",
+    "bgzf": "8d41b969834107334dcea4db2137e47de73707f40c81cf7e51258a80499480e7",
+    "bgzf-index": "81d938eac0540044ef02e585fa6d89366b267adf25069fb0bee705cf8ee86644"
+  },
+  "timing": "monotonic_ns from first launch through last wait4. Includes launch offsets. No affinity overrides. Startup masks sampled via sched_getaffinity on main threads. SHA-256 checks and output cleanup after each batch, outside timing."
+}

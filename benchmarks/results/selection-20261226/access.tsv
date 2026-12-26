@@ -1,0 +1,4 @@
+variant	input_bytes	input_sha256	cache_hint	backend	threads	total	kept	peak_rss_kib	files	cmp
+candidate	8606717244	84a16746aa737f8ab24045eaabcc724721c07a66fb31170a19e1a69a9672158c	fadvise-dontneed	pread	32	786175	21904	484004	6	PASS
+candidate	8606717244	84a16746aa737f8ab24045eaabcc724721c07a66fb31170a19e1a69a9672158c	sha256-scan	mmap	32	786175	21904	923328	6	PASS
+control	8606717244	84a16746aa737f8ab24045eaabcc724721c07a66fb31170a19e1a69a9672158c	after-hot	pread	32	786175	21904	477824	6	PASS

@@ -1,0 +1,9 @@
+case	variant	processes	requests	rounds	median_ms	p90_ms	mad_ms	slowest_ms	cpu_ms	rows_per_s	min_physical	overlap_batches	adjusted	remapped	comparisons
+auto	integrated	4	auto,auto,auto,auto	5	1344.088	1352.181	8.093	1344.088	52037.593	2224557	96	0	0	0	65
+auto	candidate	4	auto,auto,auto,auto	5	1395.002	1440.841	45.23	1395.002	63315.539	2143366	96	0	0	0	65
+manual	candidate	4	48,24,12,12	5	1130.935	1136.304	3.0	1129.84	53609.785	2643830	96	0	0	0	65
+manual	integrated	4	48,24,12,12	5	1676.579	1769.059	16.747	1675.43	54996.658	1783393	48	5	0	0	65
+mixed	integrated	4	auto,32,auto,16	5	1350.425	1366.689	12.897	1349.419	55476.988	2214118	96	5	0	0	65
+mixed	candidate	4	auto,32,auto,16	5	1331.931	1372.368	13.274	1331.931	52088.123	2244861	96	0	0	0	65
+late	candidate	4	auto,auto,auto,auto	5	858.332	899.283	11.828	845.518	56909.565	3483499	96	5	10	5	65
+late	integrated	4	auto,auto,auto,auto	5	1085.172	1154.158	28.664	994.462	54338.523	2755324	96	5	0	0	65

@@ -20,7 +20,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y bcftools libhts-dev liblapack-dev zlib1g-dev
+          sudo apt-get install -y bcftools tabix libhts-dev liblapack-dev zlib1g-dev
       - name: Select compiler
         run: |
           if [[ "${{ matrix.compiler }}" == clang ]]; then
@@ -41,6 +41,9 @@ jobs:
           cmake --install build --prefix "$RUNNER_TEMP/vcftools-ng"
           "$RUNNER_TEMP/vcftools-ng/bin/vcftools-ng" --version |
             grep -F "vcftools-ng $(tr -d '[:space:]' < VERSION)"
+          "$RUNNER_TEMP/vcftools-ng/bin/vcftools-ng" --threads 1 \
+            --vcf tests/fixtures/unsorted-sites.vcf --pca --out "$RUNNER_TEMP/pca"
+          test -s "$RUNNER_TEMP/pca.pca"
 
   sanitizers:
     runs-on: ubuntu-24.04
@@ -49,7 +52,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y bcftools clang libhts-dev liblapack-dev zlib1g-dev
+          sudo apt-get install -y bcftools tabix clang libhts-dev liblapack-dev zlib1g-dev
       - name: Configure ASan and UBSan
         env:
           CC: clang
@@ -76,4 +79,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y shellcheck
       - name: Check shell scripts
-        run: shellcheck tests/*.sh packaging/linux-x86_64/*.sh
+        run: |
+          shellcheck tests/*.sh packaging/linux-x86_64/*.sh \
+            benchmarks/*workstation*.sh benchmarks/lock-server-extras.sh \
+            benchmarks/run-development-gate.sh
+      - name: Verify frozen server evidence
+        run: python3 tests/server_baseline.py

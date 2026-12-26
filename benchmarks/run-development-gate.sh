@@ -61,19 +61,22 @@ validate_artifact() {
     printf 'LOCK PASS %-20s %s\n' "$label" "$actual_sha256"
 }
 
+workload="${filter_args[*]} --recode --recode-INFO-all --stdout"
+if [[ $(lock_value workload) != "$workload" ]]; then
+    echo "Baseline workload mismatch" >&2
+    exit 2
+fi
+export BLIS_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+
 INPUT_BGZF=$(realpath "$INPUT_BGZF")
 INPUT_PLAIN=$(realpath "$INPUT_PLAIN")
 INPUT_BCF=$(realpath "$INPUT_BCF")
 BASELINE_ROOT=$(realpath "$BASELINE_ROOT")
 NG=$(realpath "$NG")
 
-bgzf_index=
-if [[ -f "$INPUT_BGZF.tbi" ]]; then
-    bgzf_index="$INPUT_BGZF.tbi"
-elif [[ -f "$INPUT_BGZF.csi" ]]; then
-    bgzf_index="$INPUT_BGZF.csi"
-else
-    printf 'BGZF development input has no TBI/CSI\n' >&2
+bgzf_index="$INPUT_BGZF.tbi"
+if [[ ! -f "$bgzf_index" || -e "$INPUT_BGZF.csi" || -L "$INPUT_BGZF.csi" ]]; then
+    printf 'BGZF development input requires the locked TBI without a competing CSI\n' >&2
     exit 2
 fi
 validate_artifact \
@@ -89,6 +92,10 @@ validate_artifact \
 validate_artifact \
     bcf-input "$INPUT_BCF" \
     "$(lock_value bcf_bytes)" "$(lock_value bcf_sha256)"
+if [[ -e "$INPUT_BCF.csi" || -L "$INPUT_BCF.csi" ]]; then
+    validate_artifact bcf-index "$INPUT_BCF.csi" \
+        "$(lock_value bcf_index_bytes)" "$(lock_value bcf_index_sha256)"
+fi
 validate_artifact \
     bgzf-golden "$BASELINE_ROOT/golden/gzvcf.vcf" \
     "$(lock_value golden_bgzf_bytes)" \
@@ -102,29 +109,29 @@ validate_artifact \
     "$(lock_value golden_bcf_bytes)" \
     "$(lock_value golden_bcf_sha256)"
 
-mkdir -p "$RESULT_ROOT"/{logs,runs,scratch}
+# Historical locks establish file identity only. Never carry across host
+# timings or silently skip cells from an existing performance directory.
+mkdir -p "$(dirname "$RESULT_ROOT")"
+mkdir -- "$RESULT_ROOT"
+mkdir -- "$RESULT_ROOT"/{logs,runs,scratch}
 RESULT_ROOT=$(realpath "$RESULT_ROOT")
 
 case_parameters() {
-    backend_args=()
     case "$1" in
         bgzf_tbi)
             kind=gzvcf
             input=$INPUT_BGZF
             golden="$BASELINE_ROOT/golden/gzvcf.vcf"
-            original_wall=$(lock_value original_bgzf_wall_s)
             ;;
         plain_vcf)
             kind=vcf
             input=$INPUT_PLAIN
             golden="$BASELINE_ROOT/golden/vcf.vcf"
-            original_wall=$(lock_value original_plain_wall_s)
             ;;
         bcf_adaptive_stream)
             kind=bcf
             input=$INPUT_BCF
             golden="$BASELINE_ROOT/golden/bcf.vcf"
-            original_wall=$(lock_value original_bcf_wall_s)
             ;;
         *)
             printf 'Unknown development scenario: %s\n' "$1" >&2
@@ -142,12 +149,9 @@ for case_name in bgzf_tbi plain_vcf bcf_adaptive_stream; do
         }
         run_id="$case_name-t$threads"
         metadata="$RESULT_ROOT/runs/$run_id.tsv"
-        if [[ -s "$metadata" ]] &&
-            awk -F '\t' \
-                'NR == 2 && $11 == "PASS" {ok=1} END {exit !ok}' \
-                "$metadata"; then
-            printf 'SKIP completed %s\n' "$run_id"
-            continue
+        if [[ -e "$metadata" ]]; then
+            printf 'Duplicate thread count: %s\n' "$threads" >&2
+            exit 2
         fi
         scratch="$RESULT_ROOT/scratch/$run_id"
         mkdir -p "$scratch"
@@ -157,9 +161,8 @@ for case_name in bgzf_tbi plain_vcf bcf_adaptive_stream; do
         printf 'START %s %s\n' "$run_id" "$(date --iso-8601=seconds)"
         /usr/bin/time -f '%e\t%U\t%S\t%P\t%M' -o "$timing" \
             "$NG" "--$kind" "$input" --threads "$threads" \
-            "${backend_args[@]}" \
             "${filter_args[@]}" \
-            --log-file "$stderr" \
+            --no-log-file \
             --recode --recode-INFO-all --stdout \
             >"$output" 2>"$stderr"
         if [[ "$case_name" == bcf_adaptive_stream ]]; then
@@ -169,6 +172,10 @@ for case_name in bgzf_tbi plain_vcf bcf_adaptive_stream; do
                 exit 2
             }
         fi
+        grep -Fxq "Effective threads: $threads" "$stderr" || {
+            echo "Requested thread count unavailable for $run_id" >&2
+            exit 2
+        }
         cmp "$golden" "$output"
         output_hash=$(sha256sum "$output" | cut -d' ' -f1)
         IFS=$'\t' read -r wall user system cpu rss <"$timing"
@@ -176,7 +183,7 @@ for case_name in bgzf_tbi plain_vcf bcf_adaptive_stream; do
         printf 'case\tthreads\toriginal_wall_s\twall_s\tuser_s\tsystem_s\tcpu_pct\tmax_rss_kb\toutput_bytes\toutput_sha256\texact\n' \
             >"$metadata"
         printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\tPASS\n' \
-            "$case_name" "$threads" "$original_wall" \
+            "$case_name" "$threads" NA \
             "$wall" "$user" "$system" "$cpu" "$rss" \
             "$(stat -c '%s' "$output")" "$output_hash" \
             >>"$metadata"
@@ -202,8 +209,8 @@ awk -F '\t' '
     }
     NR == 1 {next}
     {
-        printf "%s\t%s\t%.2f\t%.2f\t%.4f\t%.1f\t%d\t%s\n", \
-               $1, $2, $3, $4, $3 / $4, $7, $8, $11
+        printf "%s\t%s\tNA\t%.2f\tNA\t%.1f\t%d\t%s\n", \
+               $1, $2, $4, $7, $8, $11
     }
 ' "$all_runs" | {
     IFS= read -r header
@@ -232,8 +239,8 @@ awk -F '\t' '
     printf 'scenarios\tBGZF VCF + TBI;Plain VCF;BCF adaptive streaming full-scan path\n'
     printf 'bcf_development_policy\tdefault auto policy validates and preserves an existing CSI but must select stream for full-file recode\n'
     printf 'threads\t%s\n' "$THREAD_LIST"
-    printf 'workload\t%s\n' "$(lock_value workload)"
-    printf 'oracle_policy\tlocked; Original was not rerun\n'
+    printf 'workload\t%s\n' "$workload"
+    printf 'oracle_policy\tcorrectness only, cross-host timing disabled\n'
     printf 'comparison\tcmp plus SHA-256\n'
     printf 'cache\toperating-system cache not flushed\n'
 } >"$RESULT_ROOT/manifest.tsv"

@@ -61,3 +61,10 @@ _Avoid_: Arbitrary worker partial, nondeterministic reduction
 Complete-file byte equality with a golden for both 8-thread and 16-thread
 executions.
 _Avoid_: Numerically close, semantically equivalent
+
+## Development performance
+
+Preserve the shared decoding and ordered commit architecture. Use
+[the Vensin-Server baseline](docs/server-baseline.zh-CN.md) for new
+performance comparisons. Earlier PC measurements are historical evidence
+only. Keep exact output identity separate from machine-dependent timing.
