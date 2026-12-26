@@ -119,6 +119,15 @@ ResourcePlan plan_ordered_stream_resources(
         plan.compute_threads = 0;
         return plan;
     }
+    const bool bcf_recode = compressed && bcf_stream && filtered_plain_recode_only;
+    if (bcf_recode && plan.total_threads <= 3) {
+        // A separate reader and committer would leave at most one worker.
+        // The caller shares computation with its assistants between
+        // reading and committing each batch.
+        plan.assisted_recode = true;
+        plan.compute_threads = plan.total_threads - 1;
+        return plan;
+    }
     if (plan.total_threads == 2) {
         // Reader plus calling committer exhaust the budget. HTSlib parallel
         // decode would create both a queue coordinator and at least one
@@ -126,20 +135,24 @@ ResourcePlan plan_ordered_stream_resources(
         plan.compute_threads = 0;
         return plan;
     }
-    // The generic ordered pipeline owns one calling committer and one reader.
-    // The serial BCF reader and ordered plain-text sink saturate before
-    // large pools do. For filtered BCF -> plain VCF alone, 4 decompressors
-    // and 9 compute workers reached the measured throughput plateau. Keep
-    // the user's CPU allowance intact for affinity and diagnostics.
+    // Keep the requested CPU allowance for affinity and diagnostics.
+    // Full BCF scans reach a throughput plateau before exhausting it.
     unsigned concurrency = plan.total_threads;
-    if (compressed && bcf_stream && filtered_plain_recode_only) {
-        concurrency = std::min(16u, concurrency);
+    if (bcf_recode) {
+        concurrency = std::min(24u, concurrency);
     } else if (plan.bcf_statistics == BcfStreamMode::parallel) {
-        // The sequential BCF decoder saturates before a large pool does.
         concurrency = std::min(20u, concurrency);
     }
+    // One calling committer and one reader. For filtered BCF to plain
+    // VCF, keep the small pools available for filtering and formatting.
+    // Parallel decompression also costs a queue coordinator.
     const unsigned stage_budget = concurrency - 2;
-    if (bcf_stream && stage_budget > 2) {
+    if (bcf_recode) {
+        if (concurrency >= 8) {
+            // Five decompressors keep up with 12 to 16 compute workers.
+            plan.hts_io_threads = concurrency >= 20 ? 5u : (concurrency - 1u) / 4u;
+        }
+    } else if (bcf_stream && stage_budget > 2) {
         const unsigned decode_share = 1u + (concurrency - 1u) / 4u;
         plan.hts_io_threads = std::min(
             decode_share, stage_budget - 2u);
@@ -899,6 +912,7 @@ ResourcePlan plan_resources(
             plan.total_threads, compressed_stream, bcf_stream,
             filtered_plain_recode_only, bcf_site_stats, regular_file);
         plan.bcf_statistics = stream.bcf_statistics;
+        plan.assisted_recode = stream.assisted_recode;
         plan.input_threads = stream.input_threads;
         plan.hts_io_threads = stream.hts_io_threads;
         plan.hts_coordinator_threads =
@@ -915,6 +929,7 @@ ResourcePlan plan_resources(
                               hts_io_override;
     if (any_override) {
         plan.bcf_statistics = BcfStreamMode::ordinary;
+        plan.assisted_recode = false;
     }
     if (any_override &&
         (!compute_override ||

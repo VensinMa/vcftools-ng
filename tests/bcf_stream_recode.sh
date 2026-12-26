@@ -27,17 +27,34 @@ for mode in filtered unfiltered combined; do
     if [[ $mode == combined ]]; then
         args+=(--depth --missing-indv --het)
     fi
-    for n in 1 32; do
+    for n in 1 2 3 4 5 6 7 8 9 10 12 16 20 24 25 32; do
         out="$work/$mode-$n"
         "$ng" "${args[@]}" --threads "$n" --out "$out" 2>"$out.stderr"
         grep -Fxq 'Selected backend: stream' "$out.log"
         grep -Fxq "Effective threads: $n" "$out.log"
         grep -Fxq 'Kept sites: 1200' "$out.log"
+        if ((n > 1)); then cmp "$work/$mode-1.recode.vcf" "$out.recode.vcf"; fi
+        if [[ $mode == filtered ]] && ((n > 1 && n <= 3)); then
+            grep -Fxq 'Scheduler: caller-assisted BCF recode (one batch)' "$out.log"
+            grep -Fxq "Compute threads: $((n-1))" "$out.log"
+            grep -Fxq 'HTSlib I/O threads: 0' "$out.log"
+        else
+            grep -Fxq 'Scheduler: bounded ordered pipeline (3 batches)' "$out.log"
+        fi
     done
-    cmp "$work/$mode-1.recode.vcf" "$work/$mode-32.recode.vcf"
     if [[ $mode == filtered ]]; then
-        grep -Fxq 'HTSlib I/O threads: 4' "$out.log"
-        grep -Fxq 'Compute threads: 9' "$out.log"
+        grep -Fxq 'HTSlib I/O threads: 5' "$out.log"
+        grep -Fxq 'Compute threads: 16' "$out.log"
+        # When an allocation is small, automatic and explicit requests
+        # must choose identical stage budgets and produce the same bytes.
+        fields='^(Effective threads|Scheduler|Compute threads|HTSlib I/O threads):'
+        for n in 1 2 3 4 7 8 16 24 32; do
+            auto="$work/auto-$n"
+            VCFTOOLS_NG_TEST_AVAILABLE_THREADS=$n "$ng" "${args[@]}" \
+                --out "$auto" 2>"$auto.stderr"
+            cmp "$work/filtered-$n.recode.vcf" "$auto.recode.vcf"
+            cmp <(grep -E "$fields" "$work/filtered-$n.log") <(grep -E "$fields" "$auto.log")
+        done
     else
         grep -Fxq 'HTSlib I/O threads: 8' "$out.log"
         grep -Fxq 'Compute threads: 21' "$out.log"
@@ -117,7 +134,7 @@ for mode in all selected; do
     awk '!/^#/ {print $1,$2,$3}' "$ref.recode.vcf" >"$ref.order"
     cmp "$work/order" "$ref.order"
     for batch in 128 127; do
-        for n in 1 8 32; do
+        for n in 1 2 3 4 5 6 7 8 32; do
             out="$work/$mode-b$batch-t$n"
             "$ng" "${args[@]}" --batch-size "$batch" --threads "$n" --out "$out" 2>"$out.stderr"
             grep -Fxq 'Kept sites: 2304' "$out.log"
@@ -127,4 +144,74 @@ for mode in all selected; do
             cmp "$ref.recode.vcf" "$out.recode.vcf"
         done
     done
+done
+
+# A small last batch needs no assistants. Empty and filtered batches must
+# never let a later batch overtake an earlier one in the output.
+for n in 1 2 3; do
+    prefix="$work/thin-$n"
+    "$ng" --bcf "$work/source.bcf" --input-backend stream --batch-size 17 \
+        --minGQ 10 --thin 41 --threads "$n" --from-bp 600 --chr chr1 \
+        --recode-vcf --out "$prefix" 2>"$prefix.stderr"
+    if ((n > 1)); then cmp "$work/thin-1.recode.vcf" "$prefix.recode.vcf"; fi
+done
+# A single chunk should finish without starting any assistants.
+VCFTOOLS_NG_TEST_FAIL_THREAD_START=compute "$ng" --bcf "$work/source.bcf" \
+    --input-backend stream --minGQ 10 --threads 3 --batch-size 16 \
+    --recode-vcf --recode-INFO-all --out "$work/serial" 2>"$work/serial.stderr"
+cmp "$work/filtered-1.recode.vcf" "$work/serial.recode.vcf"
+
+for failure in READER_AFTER_BATCHES WORKER_AFTER_RECORDS THREAD_START; do
+    prefix="$work/failed-$failure"
+    printf 'keep the previous contents\n' > "$prefix.recode.vcf"
+    case $failure in
+        THREAD_START) value=compute ;;
+        WORKER_AFTER_RECORDS) value=129 ;;
+        *) value=1 ;;
+    esac
+    status=0
+    env "VCFTOOLS_NG_TEST_FAIL_$failure=$value" timeout 15s "$ng" \
+        --bcf "$work/source.bcf" --input-backend stream --minGQ 10 \
+        --threads 3 --batch-size 96 --recode-vcf --out "$prefix" 2>"$prefix.stderr" || status=$?
+    [[ $status == 1 ]]
+    grep -Fq 'Injected' "$prefix.stderr"
+    grep -Fxq 'Exit status: failed' "$prefix.stderr"
+    printf 'keep the previous contents\n' | cmp - "$prefix.recode.vcf"
+    test -z "$(find "$work" -name '*.vcftools-ng.tmp.*' -print -quit)"
+done
+
+# Lock the Original BCF string and missing-allele behavior independently
+# of the implementation, including NUL padding, literal FT and phasing.
+cat > "$work/strings.vcf" <<'VCF'
+##fileformat=VCFv4.2
+##contig=<ID=chr1,length=1200>
+##FILTER=<ID=Z,Description="Z">
+##FILTER=<ID=A,Description="A">
+##INFO=<ID=X,Number=1,Type=Integer,Description="Value">
+##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
+##FORMAT=<ID=S,Number=1,Type=String,Description="String">
+##FORMAT=<ID=FT,Number=1,Type=String,Description="Filter">
+##FORMAT=<ID=TXT,Number=1,Type=String,Description="Other">
+##FORMAT=<ID=GQ,Number=1,Type=Integer,Description="Quality">
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO	FORMAT	A	B	C	D
+chr1	10	.	A	G	50	Z;A	X=5	GT:S:FT:TXT:GQ	./1:ab:PASS:aaa:20	./.:LONGER:Low:LONGER:1	0|.:de:PASS:ccc:19	.:ef:PASS:ddd:12
+chr1	21	.	G	C	60	PASS	X=2	GT:S:FT:TXT:GQ	./.:long:Low:0:40	./.:longer:PASS:xyz:30	./.:bc:PASS:Y:60	.|.:zzzz:Low:Z:31
+chr1	35	.	T	A	35	.	.	GT:S:GQ	0/0:u:20	./.:vvv:12	1|1:w:5	0/1:z:7
+VCF
+"$bcftools" view --no-version -Ob -o "$work/strings.bcf" "$work/strings.vcf"
+# B has the longest strings and is excluded, so the last byte of the
+# fixed-width BCF string fields of A, C and D is padding in every row.
+printf 'A\nC\nD\n' >"$work/acd.keep"
+printf '%b\n' \
+    'chr1\t10\t.\tA\tG\t50\tA;Z\tX=5\tGT:S:FT:TXT:GQ\t-1/1:\000:PASS:\000:20\t0|-1:\000:PASS:\000:19\t.:\000:PASS:\000:12' \
+    'chr1\t21\t.\tG\tC\t60\tPASS\tX=2\tGT:S:FT:TXT:GQ\t-1/-1:\000:Low:\000:40\t-1/-1:\000:PASS:\000:60\t-1|-1:\000:Low:\000:31' \
+    'chr1\t35\t.\tT\tA\t35\t.\t.\tGT:S:GQ\t0/0:\000:20\t./.:\000:5\t./.:\000:7' \
+    >"$work/strings.expected"
+for n in 1 2 4 8; do
+    prefix="$work/strings-$n"
+    "$ng" --bcf "$work/strings.bcf" --input-backend stream --minGQ 10 \
+        --recode-vcf --recode-INFO-all --keep "$work/acd.keep" \
+        --threads "$n" --out "$prefix" 2>"$prefix.stderr"
+    grep -Fxq 'Kept sites: 3' "$prefix.log"
+    tail -n 3 "$prefix.recode.vcf" | cmp "$work/strings.expected" -
 done

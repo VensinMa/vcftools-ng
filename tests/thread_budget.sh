@@ -186,6 +186,8 @@ done
 for budget in 1 2 3 4 5 6 7 8; do
     run_and_sample_output "$budget" bcf-stream-stats .frq.count \
         --bcf "$work/input.bcf" --input-backend stream --counts
+    run_and_sample_output "$budget" bcf-filter-plain .recode.vcf \
+        --bcf "$work/input.bcf" --input-backend stream --minGQ 10 --recode-vcf
 done
 
 echo THREAD_BUDGET_PASS

@@ -100,15 +100,36 @@ int main() {
                     const unsigned used = ordered.input_threads +
                         ordered.hts_io_threads +
                         ordered.hts_coordinator_threads +
-                        ordered.compute_threads + (budget > 1 ? 1u : 0u);
+                        ordered.compute_threads + (budget > 1 && !ordered.assisted_recode ? 1u : 0u);
+                    const bool expect_assist =
+                        compressed && bcf && filtered && budget > 1 && budget <= 3;
+                    require(ordered.assisted_recode == expect_assist,
+                            "wrong BCF recode worker mode");
+                    if (expect_assist) {
+                        require(ordered.hts_io_threads == 0 && ordered.hts_coordinator_threads == 0 &&
+                                    ordered.input_threads == 1 && ordered.compute_threads == budget - 1,
+                                "caller must both read and commit in assisted mode");
+                    }
+                    if (compressed && bcf && filtered && budget >= 4) {
+                        require(ordered.input_threads == 1 &&
+                                    ordered.hts_coordinator_threads == (budget >= 8 ? 1u : 0u) &&
+                                    ordered.compute_threads >= 2,
+                                "filtered BCF has too few workers or an unexpected coordinator");
+                    }
+                    if (compressed && bcf && filtered) {
+                        constexpr std::array<unsigned, 21> decoders{
+                            0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 5};
+                        require(ordered.hts_io_threads == decoders[std::min(20u, budget)],
+                                "wrong filtered BCF decoder count");
+                    }
                     const bool limited =
-                        compressed && bcf && filtered && budget > 16;
+                        compressed && bcf && filtered && budget > 24;
                     require(ordered.total_threads == budget &&
-                                used == (limited ? 16u : budget),
+                                used == (limited ? 24u : budget),
                             "incorrect ordered stream budget");
                     if (limited) {
-                        require(ordered.hts_io_threads == 4 &&
-                                    ordered.compute_threads == 9,
+                        require(ordered.hts_io_threads == 5 &&
+                                    ordered.compute_threads == 16,
                                 "unexpected BCF filtered recode split");
                     }
                 }

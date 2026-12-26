@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <barrier>
 #include <bit>
 #include <cerrno>
 #include <charconv>
@@ -3791,90 +3792,81 @@ void sort_filter_column(std::string& line) {
     line.replace(field_start, field_end - field_start, sorted);
 }
 
-void apply_original_bcf_string_format_quirk(
-    bcf_hdr_t* header, bcf1_t* record, std::string& line) {
+// Original prints the last byte of a generic BCF string and writes
+// unmasked missing alleles in diploid GT fields as "-1". Preserve the
+// order of these conversions, including NULs and varying FORMAT layouts.
+std::size_t bcf_sample_start(std::string_view line) {
+    std::size_t start = 0;
+    for (int column = 0; column < 9; ++column) {
+        const auto tab = line.find('\t', start);
+        if (tab == std::string_view::npos) {
+            return line.size();
+        }
+        start = tab + 1;
+    }
+    return start;
+}
+
+std::size_t bcf_field_end(std::string_view line, std::size_t start) {
+    while (start < line.size() && line[start] != ':' &&
+           line[start] != '\t' && line[start] != '\n') {
+        ++start;
+    }
+    return start;
+}
+
+std::string apply_original_bcf_string_format_quirk(
+    bcf_hdr_t* header, bcf1_t* record, std::string_view text) {
     bcf_unpack(record, BCF_UN_FMT);
-    std::vector<bool> generic_string(record->n_fmt, false);
+    std::vector<const bcf_fmt_t*> formats(record->n_fmt, nullptr);
     bool any = false;
     for (int index = 0; index < record->n_fmt; ++index) {
         const int id = record->d.fmt[index].id;
-        const char* name =
-            bcf_hdr_int2id(header, BCF_DT_ID, id);
-        if (name == nullptr ||
-            std::strcmp(name, "GT") == 0 ||
-            std::strcmp(name, "FT") == 0) {
-            continue;
-        }
-        if (bcf_hdr_id2type(header, BCF_HL_FMT, id) ==
-            BCF_HT_STR) {
-            generic_string[index] = true;
+        const char* name = bcf_hdr_int2id(header, BCF_DT_ID, id);
+        if (name && std::strcmp(name, "GT") != 0 && std::strcmp(name, "FT") != 0 &&
+            bcf_hdr_id2type(header, BCF_HL_FMT, id) == BCF_HT_STR) {
+            formats[index] = &record->d.fmt[index];
             any = true;
         }
     }
     if (!any) {
-        return;
+        return std::string(text);
     }
 
-    std::size_t sample_start = 0;
-    for (int column = 0; column < 9; ++column) {
-        sample_start = line.find('\t', sample_start);
-        if (sample_start == std::string::npos) {
-            return;
-        }
-        ++sample_start;
-    }
-    struct Replacement {
-        std::size_t begin;
-        std::size_t length;
-        char value;
-    };
-    std::vector<Replacement> replacements;
-    replacements.reserve(
-        static_cast<std::size_t>(bcf_hdr_nsamples(header)));
-    std::size_t field_start = sample_start;
+    // Copy runs from the HTSlib buffer once. Replacing each sample in
+    // place repeatedly moved the entire tail of wide records.
+    std::string line;
+    line.reserve(text.size());
+    std::size_t copied = 0;
+    std::size_t start = bcf_sample_start(text);
     int sample = 0;
-    int format_index = 0;
-    while (field_start < line.size() &&
-           sample < bcf_hdr_nsamples(header)) {
-        const std::size_t field_end =
-            line.find_first_of(":\t\n", field_start);
-        const std::size_t end =
-            field_end == std::string::npos
-                ? line.size()
-                : field_end;
-        if (format_index < record->n_fmt &&
-            generic_string[format_index]) {
-            const bcf_fmt_t& format =
-                record->d.fmt[format_index];
+    std::size_t field = 0;
+    while (start < text.size() && sample < bcf_hdr_nsamples(header)) {
+        const auto end = bcf_field_end(text, start);
+        if (field < formats.size() && formats[field]) {
+            const auto& format = *formats[field];
             char last = '\0';
-            if (format.p != nullptr && format.size > 0) {
-                last = reinterpret_cast<const char*>(
-                    format.p)[
-                    static_cast<std::size_t>(sample) *
-                        format.size +
-                    format.size - 1];
+            if (format.p && format.size > 0) {
+                last = reinterpret_cast<const char*>(format.p)[
+                    (static_cast<std::size_t>(sample) + 1) * format.size - 1];
             }
-            replacements.push_back(
-                {field_start, end - field_start, last});
+            line.append(text.data() + copied, start - copied);
+            line.push_back(last);
+            copied = end;
         }
-        if (field_end == std::string::npos ||
-            line[field_end] == '\n') {
+        if (end == text.size() || text[end] == '\n') {
             break;
         }
-        if (line[field_end] == ':') {
-            ++format_index;
+        if (text[end] == ':') {
+            ++field;
         } else {
             ++sample;
-            format_index = 0;
+            field = 0;
         }
-        field_start = field_end + 1;
+        start = end + 1;
     }
-    for (auto replacement = replacements.rbegin();
-         replacement != replacements.rend(); ++replacement) {
-        line.replace(
-            replacement->begin, replacement->length,
-            1, replacement->value);
-    }
+    line.append(text.data() + copied, text.size() - copied);
+    return line;
 }
 
 void apply_original_bcf_missing_gt_quirk(
@@ -3882,12 +3874,11 @@ void apply_original_bcf_missing_gt_quirk(
     const std::vector<uint8_t>& genotype_filtered,
     const std::vector<int>& selected_samples,
     std::string& line) {
-    bcf_unpack(record, BCF_UN_FMT);
     int genotype_index = -1;
     for (int index = 0; index < record->n_fmt; ++index) {
         const char* name = bcf_hdr_int2id(
             header, BCF_DT_ID, record->d.fmt[index].id);
-        if (name != nullptr && std::strcmp(name, "GT") == 0) {
+        if (name && std::strcmp(name, "GT") == 0) {
             genotype_index = index;
             break;
         }
@@ -3896,51 +3887,53 @@ void apply_original_bcf_missing_gt_quirk(
         return;
     }
 
-    std::size_t sample_start = 0;
-    for (int column = 0; column < 9; ++column) {
-        sample_start = line.find('\t', sample_start);
-        if (sample_start == std::string::npos) {
-            return;
-        }
-        ++sample_start;
-    }
     std::vector<std::size_t> missing_alleles;
-    std::size_t field_start = sample_start;
-    int sample = 0;
-    int format_index = 0;
-    while (field_start < line.size() &&
-           sample < static_cast<int>(selected_samples.size())) {
-        const std::size_t field_end =
-            line.find_first_of(":\t\n", field_start);
-        const std::size_t end =
-            field_end == std::string::npos
-                ? line.size()
-                : field_end;
-        if (format_index == genotype_index &&
-            !genotype_filtered[selected_samples[sample]] &&
-            end - field_start > 1) {
-            for (std::size_t position = field_start;
-                 position < end; ++position) {
-                if (line[position] == '.') {
-                    missing_alleles.push_back(position);
+    std::size_t start = bcf_sample_start(line);
+    const auto stop = std::min(line.size(), line.find('\n', start));
+    for (int sample : selected_samples) {
+        if (start >= stop) {
+            break;
+        }
+        if (!genotype_filtered[sample]) {
+            int field = 0;
+            while (field < genotype_index) {
+                start = bcf_field_end(line, start);
+                if (start >= stop || line[start] != ':') {
+                    break;
+                }
+                ++start;
+                ++field;
+            }
+            if (field == genotype_index) {
+                const auto end = bcf_field_end(line, start);
+                if (end - start > 1) {
+                    for (auto pos = start; pos < end; ++pos) {
+                        if (line[pos] == '.') {
+                            missing_alleles.push_back(pos);
+                        }
+                    }
                 }
             }
         }
-        if (field_end == std::string::npos ||
-            line[field_end] == '\n') {
+        const auto tab = line.find('\t', start);
+        if (tab >= stop) {
             break;
         }
-        if (line[field_end] == ':') {
-            ++format_index;
-        } else {
-            ++sample;
-            format_index = 0;
-        }
-        field_start = field_end + 1;
+        start = tab + 1;
     }
-    for (auto position = missing_alleles.rbegin();
-         position != missing_alleles.rend(); ++position) {
-        line.replace(*position, 1, "-1");
+    if (missing_alleles.empty()) {
+        return;
+    }
+    // Expand backwards once, even on sites missing hundreds of alleles.
+    auto end = line.size();
+    line.resize(end + missing_alleles.size());
+    for (auto i = missing_alleles.size(); i > 0; --i) {
+        const auto pos = missing_alleles[i - 1];
+        std::memmove(line.data() + pos + 1 + i,
+                     line.data() + pos + 1, end - pos - 1);
+        line[pos + i - 1] = '-';
+        line[pos + i] = '1';
+        end = pos;
     }
 }
 
@@ -3952,14 +3945,14 @@ std::string format_recode_line(const Options& options, bcf_hdr_t* header,
     if (vcf_format1(header, record, &scratch.recode_buffer) != 0) {
         fail("Could not format recoded VCF record");
     }
-    std::string line(
-        scratch.recode_buffer.s, scratch.recode_buffer.l);
+    const std::string_view text(scratch.recode_buffer.s, scratch.recode_buffer.l);
+    std::string line = options.input_bcf
+        ? apply_original_bcf_string_format_quirk(header, record, text)
+        : std::string(text);
     if (record->d.n_flt > 1) {
         sort_filter_column(line);
     }
     if (options.input_bcf) {
-        apply_original_bcf_string_format_quirk(
-            header, record, line);
         apply_original_bcf_missing_gt_quirk(
             header, record, genotype_filtered,
             selected_samples, line);
@@ -5927,6 +5920,63 @@ struct PipelineState {
     std::exception_ptr error;
 };
 
+// At small CPU budgets the caller can process sites between reading
+// a bounded batch and writing it in order. Workers reuse their HTSlib
+// header and scratch space. The phase boundary protects the lifetime
+// of all records, including exceptional exits and partial launches.
+template <class Work>
+class BatchAssistants {
+    // Exceptions must be captured by the lane before the rendezvous.
+    static_assert(noexcept(std::declval<Work&>()(0u)));
+
+public:
+    BatchAssistants(unsigned count, Work work)
+        : work_(std::move(work)), phase_(count + 1) {
+        vcftools_ng::threads::start_pool(
+            workers_, count, "compute",
+            [&] {
+                for (auto i = workers_.size(); i < count; ++i) {
+                    phase_.arrive_and_drop();
+                }
+                stop();
+            },
+            [this](unsigned worker) {
+                for (;;) {
+                    phase_.arrive_and_wait();
+                    if (finished_) {
+                        return;
+                    }
+                    work_(worker + 1);
+                    phase_.arrive_and_wait();
+                }
+            });
+    }
+
+    ~BatchAssistants() {
+        stop();
+        for (auto& thread : workers_) {
+            thread.join();
+        }
+    }
+
+    void process() noexcept {
+        phase_.arrive_and_wait();
+        work_(0);
+        phase_.arrive_and_wait();
+    }
+
+private:
+    void stop() noexcept {
+        finished_ = true;
+        phase_.arrive_and_wait();
+    }
+
+    Work work_;
+    std::barrier<> phase_;
+    std::vector<std::thread> workers_;
+    bool finished_ = false;
+};
+
 PipelineSummary run_ordered_pipeline(
     const Options& options, const SiteSelector& selector,
     const SampleSelection& samples, bcf_hdr_t* header,
@@ -5961,41 +6011,77 @@ PipelineSummary run_ordered_pipeline(
     const auto fail_worker_after_records = test_fail_after(
         "VCFTOOLS_NG_TEST_FAIL_WORKER_AFTER_RECORDS");
     std::atomic<std::uint64_t> processed_worker_records{0};
-    if (compute_threads == 0) {
-        HeaderPtr output_header(
-            bcf_hdr_dup(samples.output_header(header)));
-        if (!output_header) {
-            fail("Could not duplicate serial output header");
+    if (compute_threads == 0 || source.resources().assisted_recode) {
+        struct alignas(64) Lane {
+            HeaderPtr output_header;
+            Scratch scratch;
+            std::exception_ptr error;
+        };
+        std::vector<Lane> lanes(compute_threads + 1);
+        for (auto& lane : lanes) {
+            lane.output_header.reset(bcf_hdr_dup(samples.output_header(header)));
+            if (!lane.output_header) {
+                fail("Could not duplicate output header");
+            }
         }
-        Scratch scratch;
+        std::vector<vcftools_ng::input::RecordPtr> records;
+        std::vector<SiteResult> results;
+        BatchAnalysisPayload analysis;
+        constexpr std::size_t chunk_size = 16;
+        std::atomic<std::size_t> next{0};
+        auto process = [&](unsigned index) noexcept {
+            auto& lane = lanes[index];
+            try {
+                const auto chunk = compute_threads ? chunk_size : records.size();
+                for (;;) {
+                    const auto begin = next.fetch_add(chunk, std::memory_order_relaxed);
+                    if (begin >= records.size()) {
+                        break;
+                    }
+                    const auto end = std::min(begin + chunk, records.size());
+                    for (auto i = begin; i < end; ++i) {
+                        if (fail_worker_after_records && processed_worker_records.fetch_add(
+                                1, std::memory_order_relaxed) >= *fail_worker_after_records) {
+                            fail("Injected ordered-pipeline worker failure");
+                        }
+                        results[i] = process_site(
+                            options, execution_plan, selector, samples, header,
+                            lane.output_header.get(), records[i].get(), lane.scratch,
+                            analysis.state_row(i), analysis.depth_row(i), analysis.dosage_row(i));
+                    }
+                }
+            } catch (...) {
+                lane.error = std::current_exception();
+                next.store(records.size(), std::memory_order_relaxed);
+            }
+        };
+        std::optional<BatchAssistants<decltype(process)>> assistants;
         std::uint64_t batches = 0;
         while (true) {
-            auto records = source.next_batch(options.batch_size);
+            records = source.next_batch(options.batch_size);
             if (records.empty()) {
                 break;
             }
-            if (fail_reader_after_batches &&
-                batches >= *fail_reader_after_batches) {
+            if (fail_reader_after_batches && batches >= *fail_reader_after_batches) {
                 fail("Injected ordered-pipeline reader failure");
             }
             ++batches;
-            std::vector<SiteResult> results(records.size());
-            BatchAnalysisPayload analysis;
-            analysis.reset(
-                records.size(),
-                static_cast<std::size_t>(samples.count()), options);
-            for (std::size_t index = 0; index < records.size(); ++index) {
-                if (fail_worker_after_records &&
-                    processed_worker_records.fetch_add(
-                        1, std::memory_order_relaxed) >=
-                        *fail_worker_after_records) {
-                    fail("Injected ordered-pipeline worker failure");
+            results.clear();
+            results.resize(records.size());
+            analysis.reset(records.size(), static_cast<std::size_t>(samples.count()), options);
+            next.store(0, std::memory_order_relaxed);
+            if (compute_threads && records.size() > chunk_size) {
+                if (!assistants) {
+                    assistants.emplace(compute_threads, process);
                 }
-                results[index] = process_site(
-                    options, execution_plan, selector, samples, header,
-                    output_header.get(), records[index].get(), scratch,
-                    analysis.state_row(index), analysis.depth_row(index),
-                    analysis.dosage_row(index));
+                assistants->process();
+            } else {
+                process(0);
+            }
+            for (const auto& lane : lanes) {
+                if (lane.error) {
+                    std::rethrow_exception(lane.error);
+                }
             }
             committer.commit(results, analysis);
             source.recycle_records(records);
@@ -7552,6 +7638,8 @@ int run(const Options& options, vcftools_ng::input::AutomaticCpu* jobs) {
         if (mode == vcftools_ng::input::BcfStreamMode::read_ahead) {
             std::cerr << "BCF read-ahead: one queued batch\n";
         }
+    } else if (resources.assisted_recode) {
+        std::cerr << "Scheduler: caller-assisted BCF recode (one batch)\n";
     } else {
         std::cerr << "Scheduler: bounded ordered pipeline (3 batches)\n";
     }

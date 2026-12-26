@@ -46,6 +46,8 @@ struct ResourcePlan {
     unsigned hts_io_threads = 0;
     unsigned hts_coordinator_threads = 0;
     BcfStreamMode bcf_statistics = BcfStreamMode::ordinary;
+    // The caller reads, shares computation, and commits a single batch.
+    bool assisted_recode = false;
     bool storage_profile_known = false;
     bool rotational_storage = false;
     bool page_cache_prefetched = false;
