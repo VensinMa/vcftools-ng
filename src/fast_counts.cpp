@@ -3616,9 +3616,16 @@ hts_pos_t header_contig_length(
     return length > 0 ? length : HTS_POS_MAX;
 }
 
-std::vector<IndexedShard> build_indexed_shards(
+// Limit the size of each ordered VCF result on wide inputs. Index counts
+// are a scheduling hint only, never an endpoint or a bound on valid rows.
+struct IndexedLayout {
+    std::vector<IndexedShard> shards;
+    std::size_t recode_reserve = 0;
+};
+
+IndexedLayout build_indexed_shards(
     tbx_t* index, bcf_hdr_t* header, unsigned threads,
-    const std::set<std::string>& selected) {
+    const std::set<std::string>& selected, bool plain_recode) {
     int count = 0;
     const char** names = tbx_seqnames(index, &count);
     if (count > 0 && names == nullptr) {
@@ -3658,12 +3665,27 @@ std::vector<IndexedShard> build_indexed_shards(
     }
     std::free(const_cast<char**>(names));
 
-    const std::size_t target_shards = std::min<std::size_t>(
-        kMaximumShards,
-        std::max<std::size_t>(
-            contigs.size(),
-            static_cast<std::size_t>(std::max(1u, threads)) * 8));
-    std::vector<IndexedShard> shards;
+    std::size_t target = std::max<std::size_t>(1, threads) * 8;
+    IndexedLayout layout;
+    if (plain_recode && total_records) {
+        // A worker should not have to accumulate an entire chromosome of
+        // formatted data before the ordered writer can make progress.
+        constexpr std::size_t cells = 256 * 1024;
+        const auto samples = std::max(1, bcf_hdr_nsamples(header));
+        const auto rows = std::clamp<std::size_t>(cells / samples, 256, 8192);
+        const auto by_size = total_records / rows + (total_records % rows != 0);
+        target = std::max<std::size_t>(
+            target, std::min<std::uint64_t>(by_size, kMaximumShards));
+        // Estimate initial space without multiplying untrusted index totals.
+        // Shorter rows and selective filters can use less. A longer record
+        // always grows its string as needed.
+        const auto per_window = std::min<std::uint64_t>(
+            total_records / std::max(target, contigs.size()), rows);
+        const auto expected = per_window * std::min<std::size_t>(samples, cells);
+        layout.recode_reserve = std::min<std::uint64_t>(4 * kMib, 32 * expected);
+    }
+    const auto target_shards = std::min(kMaximumShards, std::max(contigs.size(), target));
+    auto& shards = layout.shards;
     shards.reserve(target_shards + contigs.size());
     std::size_t probes = density::max_probes;
     std::size_t balanced = 0;
@@ -3720,7 +3742,7 @@ std::vector<IndexedShard> build_indexed_shards(
         }
     }
     std::cerr << "Density-balanced contigs: " << balanced << '\n';
-    return shards;
+    return layout;
 }
 
 unsigned descriptor_limited_workers(
@@ -3772,8 +3794,10 @@ FastSiteStatsSummary run_indexed_site_stats(
     if (!index) {
         fail("Could not load selected VCF index: " + index_path);
     }
-    const auto shards = build_indexed_shards(
-        index.get(), header.get(), requested_threads, selected);
+    const bool plain_recode = plan.recode && !plan.input_worker_budget.has_value();
+    const auto layout = build_indexed_shards(
+        index.get(), header.get(), requested_threads, selected, plain_recode);
+    const auto& shards = layout.shards;
     const unsigned worker_count =
         worker_budget == 0
             ? 0
@@ -3901,6 +3925,9 @@ FastSiteStatsSummary run_indexed_site_stats(
                         fail("Could not create tabix region iterator");
                     }
                     ShardOutput result;
+                    if (layout.recode_reserve > result.recode_text.capacity()) {
+                        result.recode_text.reserve(layout.recode_reserve);
+                    }
                     scratch.begin_shard();
                     int status = 0;
                     while ((status = tbx_itr_next(
@@ -4044,6 +4071,33 @@ std::optional<FastSiteStatsSummary> run_fast_text_site_stats(
          effective_plan.sample_selection_active())) {
         return std::nullopt;
     }
+    // Full scans producing plain VCF have a single ordered writer.
+    // Mapped counts also benefit from keeping page faults on one node.
+    // Keep explicit budgets, streaming fallback, compressed output,
+    // selections and larger pread-based counts on their normal policies.
+    const auto local_threads = [&](bool plain) {
+        constexpr unsigned width = 32;
+        if (threads <= width || !options.jobs || !options.jobs->tracks_readers() ||
+            options.requested_backend != input::Backend::automatic ||
+            !options.selected_contigs.empty() || effective_plan.input_worker_budget ||
+            effective_plan.sample_selection_active() ||
+            effective_plan.position_selection_active() ||
+            effective_plan.advanced_statistics_active()) {
+            return threads;
+        }
+        if (!effective_plan.recode) {
+            if (!plain || !effective_plan.counts_only() ||
+                plain_access(std::filesystem::file_size(input_path), true, false) !=
+                    PlainAccess::mapped) {
+                return threads;
+            }
+        }
+        if (!options.jobs->localize_stream(width)) {
+            return threads;
+        }
+        std::cerr << "Text CPUs on one NUMA node: " << width << '\n';
+        return width;
+    };
     if (compression == no_compression) {
         probe.reset();
         load_position_file(
@@ -4052,8 +4106,8 @@ std::optional<FastSiteStatsSummary> run_fast_text_site_stats(
         load_position_file(
             effective_plan.exclude_positions_file,
             effective_plan.positions_to_exclude);
-        const unsigned worker_threads =
-            effective_plan.input_worker_budget.value_or(threads);
+        const unsigned worker_threads = effective_plan.input_worker_budget
+            ? *effective_plan.input_worker_budget : local_threads(true);
         return run_plain_site_stats(
             input_path, output_prefix,
             worker_threads, effective_plan,
@@ -4072,11 +4126,12 @@ std::optional<FastSiteStatsSummary> run_fast_text_site_stats(
         const std::string index_path =
             input::prepare_variant_index(effective_options);
         if (!index_path.empty()) {
+            const auto count = local_threads(false);
             const unsigned worker_threads =
-                effective_plan.input_worker_budget.value_or(threads);
+                effective_plan.input_worker_budget.value_or(count);
             return run_indexed_site_stats(
                 input_path, index_path, output_prefix,
-                threads, worker_threads, options.selected_contigs, options.jobs,
+                count, worker_threads, options.selected_contigs, options.jobs,
                 effective_plan, capabilities);
         }
         // The compressed-stream kernel has no contig predicate. Never

@@ -283,7 +283,7 @@ if(BUILD_TESTING)
         "$<TARGET_FILE:vcftools-ng>"
         "${BCFTOOLS_EXECUTABLE}"
     )
-    foreach(selection_test sparse_positions indexed_samples selection_ratios selection_shards fast_genotypes bcf_site_blocks)
+    foreach(selection_test sparse_positions indexed_samples selection_ratios selection_shards fast_genotypes indexed_recode bcf_site_blocks)
       add_test(
         NAME ${selection_test}
         COMMAND
