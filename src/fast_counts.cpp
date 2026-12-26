@@ -3674,15 +3674,17 @@ IndexedLayout build_indexed_shards(
         const auto samples = std::max(1, bcf_hdr_nsamples(header));
         const auto rows = std::clamp<std::size_t>(cells / samples, 256, 8192);
         const auto by_size = total_records / rows + (total_records % rows != 0);
-        target = std::max<std::size_t>(
-            target, std::min<std::uint64_t>(by_size, kMaximumShards));
-        // Estimate initial space without multiplying untrusted index totals.
-        // Shorter rows and selective filters can use less. A longer record
-        // always grows its string as needed.
-        const auto per_window = std::min<std::uint64_t>(
-            total_records / std::max(target, contigs.size()), rows);
-        const auto expected = per_window * std::min<std::size_t>(samples, cells);
-        layout.recode_reserve = std::min<std::uint64_t>(4 * kMib, 32 * expected);
+        const auto needed = std::min<std::uint64_t>(by_size, kMaximumShards);
+        // A high thread budget can already give us short windows. Let
+        // these grow on demand rather than allocating a large buffer for
+        // every worker, including intervals with no surviving records.
+        if (needed > std::max(target, contigs.size())) {
+            target = static_cast<std::size_t>(needed);
+            // Bound both factors before multiplying untrusted index totals.
+            const auto per_window = std::min<std::uint64_t>(total_records / target, rows);
+            const auto expected = per_window * std::min<std::size_t>(samples, cells);
+            layout.recode_reserve = std::min<std::uint64_t>(4 * kMib, 32 * expected);
+        }
     }
     const auto target_shards = std::min(kMaximumShards, std::max(contigs.size(), target));
     auto& shards = layout.shards;

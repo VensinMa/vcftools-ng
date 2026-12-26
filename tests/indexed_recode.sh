@@ -43,11 +43,15 @@ for kind in tbi csi; do
     fi
     for q in 20 60; do
         out="$work/$kind$q"
-        "$ng" "${opts[@]}" --minQ "$q" --threads 2 --out "$out" 2>"$out.stderr"
+        # The two-reader scan adds windows by genotype count. Four readers
+        # already plan 32 windows for the completely filtered scan.
+        threads=2
+        if [[ $q == 60 ]]; then threads=4; fi
+        "$ng" "${opts[@]}" --minQ "$q" --threads "$threads" --out "$out" 2>"$out.stderr"
         for suffix in recode.vcf frq.count; do
             cmp "$work/ref$q.$suffix" "$out.$suffix"
         done
-        if grep -Fxq 'Effective threads: 2' "$out.log"; then
+        if grep -Fxq "Effective threads: $threads" "$out.log"; then
             grep -Fxq 'Selected backend: fast-filter-recode-indexed-bgzf' "$out.log"
             shards=$(awk '/^Planned input shards:/ { print $4 }' "$out.log")
             test "$shards" -gt 16

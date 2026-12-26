@@ -14,7 +14,7 @@ LAUNCH = HERE / "run-launch.py"
 replay = runpy.run_path(str(LAUNCH))
 d = replay["d"]
 require, read, save, sha = (d[k] for k in ("require", "read", "save", "sha"))
-CANDIDATE = "9a0f67d2852ee2c2a50094bb2b7a4b85b3e891cb208599c48464b62b21988892"
+CANDIDATE = "d005fec256d8435dad84edd01dcdc5df5716ca1a277327dd4a06d8fa577dc6e9"
 ROUNDS = 31
 
 
