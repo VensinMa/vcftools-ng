@@ -5,7 +5,15 @@ set -Eeuo pipefail
 ng=${1:?vcftools-ng binary required}
 bcftools=${2:?bcftools required}
 work=$(mktemp -d "${TMPDIR:-/tmp}/vcftools-ng-blocks.XXXXXXXX")
-trap 'rm -rf -- "$work"' EXIT
+indexed=$work
+rotational=false
+cleanup() {
+    if [[ $indexed != "$work" ]]; then
+        rm -rf -- "$indexed"
+    fi
+    rm -rf -- "$work"
+}
+trap cleanup EXIT
 diagnostics() {
     echo "BCF regression failed at line $1 in ${name:-setup}, threads ${n:-n/a}" >&2
     printf 'Command %s\n' "$2" >&2
@@ -75,12 +83,31 @@ stats=(--counts --freq --site-depth --site-mean-depth --missing-site)
 check() {
     local name=$1 want=$2
     shift 2
-    local ref="$work/$name-ref" result="$work/$name-test" n file suffix
+    local ref="$work/$name-ref" result="$work/$name-test" n file suffix path
     # A forced split keeps the original generic decoder as an independent
     # reference even when a stream can now use BCF statistics blocks.
     VCFTOOLS_NG_TEST_COMPUTE_THREADS=1 VCFTOOLS_NG_TEST_HTS_IO_THREADS=1 \
         "$ng" --bcf "$work/base.bcf" --threads 5 --input-backend stream "$@" --out "$ref" 2>"$ref.stderr"
     grep -Fq 'Scheduler: bounded ordered pipeline' "$ref.log"
+    # The forced indexed backend still restricts seeks on a rotational
+    # filesystem. Exercise that fallback, then use the same small BCF in
+    # tmpfs for the full block and cancellation suite where available.
+    if [[ $name == all ]] && grep -Fxq 'Storage: rotational' "$ref.log"; then
+        timeout 30s "$ng" --bcf "$work/base.bcf" --threads 4 --input-backend indexed \
+            "$@" --out "$result" 2>"$result.stderr"
+        grep -Fxq 'Selected backend: indexed-regions' "$result.log"
+        grep -Fxq 'Input threads: 1' "$result.log"
+        grep -Fq 'Scheduler: bounded ordered pipeline' "$result.log"
+        for suffix in frq frq.count lmiss ldepth ldepth.mean; do
+            cmp "$ref.$suffix" "$result.$suffix"
+        done
+        if path=$(mktemp -d /dev/shm/vcftools-ng-blocks.XXXXXXXX 2>/dev/null); then
+            indexed=$path
+            cp "$work/base.bcf" "$work/base.bcf.csi" "$indexed/"
+        else
+            rotational=true
+        fi
+    fi
     local widths=(2 8)
     if [[ $name == all ]]; then
         widths=(1 2 3 4 5 6 7 8 32)
@@ -110,9 +137,9 @@ check() {
     done
     test ! -e "$work/no-index.bcf.csi"
     for n in 4 8; do
-        timeout 30s "$ng" --bcf "$work/base.bcf" --threads "$n" --input-backend indexed "$@" --out "$result" 2>"$result.stderr"
+        timeout 30s "$ng" --bcf "$indexed/base.bcf" --threads "$n" --input-backend indexed "$@" --out "$result" 2>"$result.stderr"
         grep -Fxq 'Selected backend: indexed-regions' "$result.log"
-        if [[ $want == blocks ]]; then
+        if [[ $want == blocks && $rotational == false ]]; then
             grep -Fq 'Scheduler: indexed BCF statistics blocks' "$result.log"
         else
             grep -Fq 'Scheduler: bounded ordered pipeline' "$result.log"
@@ -166,6 +193,9 @@ done
 awk 'BEGIN{FS=OFS="\t"} !/^#/ && $3=="telomere" && $1=="chr2" {$NF="1/0/1:1"} {print}' \
     "$work/base.vcf" > "$work/bad.vcf"
 encode bad
+if [[ $indexed != "$work" ]]; then
+    cp "$work/bad.bcf" "$work/bad.bcf.csi" "$indexed/"
+fi
 # A consumer error after earlier commits must also wake a full read-ahead
 # mailbox. A truncated stream must wake a consumer waiting for its next batch.
 head -c "$(( $(stat -c %s "$work/base.bcf") / 2 ))" "$work/base.bcf" > "$work/truncated.bcf"
@@ -192,13 +222,19 @@ for mode in bad range output; do
     envargs=()
     case $mode in
         bad) file=bad; message='Polyploid genotype' ;;
-        range) envargs+=(VCFTOOLS_NG_TEST_FAIL_THREAD_START=range); message='Injected thread startup failure in range' ;;
+        range)
+            envargs+=(VCFTOOLS_NG_TEST_FAIL_THREAD_START=range)
+            if [[ $rotational == true ]]; then
+                # The fault fires on the second reader launch.
+                envargs+=(VCFTOOLS_NG_TEST_INPUT_THREADS=2 VCFTOOLS_NG_TEST_COMPUTE_THREADS=1)
+            fi
+            message='Injected thread startup failure in range' ;;
         output) envargs+=(VCFTOOLS_NG_TEST_FAIL_OUTPUT_COMMIT_AFTER=1); message='Injected' ;;
     esac
     prefix="$work/failed-$mode"
     printf 'prior\n' > "$prefix.frq.count"
     rc=0
-    env "${envargs[@]}" timeout 20s "$ng" --threads 8 --bcf "$work/$file.bcf" --input-backend indexed \
+    env "${envargs[@]}" timeout 20s "$ng" --threads 8 --bcf "$indexed/$file.bcf" --input-backend indexed \
         "${stats[@]}" --out "$prefix" 2>"$prefix.stderr" || rc=$?
     test "$rc" -eq 1
     grep -Fq "$message" "$prefix.stderr"

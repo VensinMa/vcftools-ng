@@ -32,6 +32,7 @@ for image in centos:7 ubuntu:20.04; do
         bash -s <<'CONTAINER'
 set -euo pipefail
 
+unset LD_LIBRARY_PATH
 mkdir -p /work
 cd /work
 tar -xzf "/dist/$ARCHIVE_NAME"
@@ -55,11 +56,15 @@ if grep -q $'\033\\[' /work/help.plain; then
     echo "error: NO_COLOR help contains ANSI escapes" >&2
     exit 1
 fi
-if LD_LIBRARY_PATH="$package_root/lib" \
-    ldd "$package_root/libexec/vcftools-ng.bin" |
-    grep -q "not found"; then
-    exit 1
-fi
+for binary in vcftools-ng.bin bcftools.bin; do
+    ldd "$package_root/libexec/$binary" > "/work/$binary.ldd"
+    if grep -q "not found" "/work/$binary.ldd"; then
+        cat "/work/$binary.ldd" >&2
+        exit 1
+    fi
+done
+test -z "$(find "$package_root" -type f ! -perm -004 -print -quit)"
+test -z "$(find "$package_root" -type d ! -perm -005 -print -quit)"
 
 cp /fixtures/osmanthus412.flags.23chr_1k.vcf.gz /work/input.vcf.gz
 "$package_root/bin/vcftools-ng" \
@@ -81,6 +86,19 @@ grep -Fqx 'Exit status: success' /work/out.log
 grep -Fqx 'Selected backend: fast-filter-recode-indexed-bgzf' /work/out.log
 gzip -dc /work/out.recode.vcf.gz >/work/out.recode.vcf
 cmp /golden/flags-site-info.recode.vcf /work/out.recode.vcf
+# The new small-budget reader must also work with just the bundled tools.
+"$package_root/libexec/bcftools.bin" view --no-version -Ob -o /work/scan.bcf /work/input.vcf.gz
+for n in 1 2 5 8; do
+    "$package_root/bin/vcftools-ng" --bcf /work/scan.bcf --threads "$n" \
+        --counts --freq --site-depth --site-mean-depth --missing-site \
+        --out "/work/scan$n" 2>"/work/scan$n.stderr"
+    grep -Fxq 'Exit status: success' "/work/scan$n.log"
+    for suffix in frq frq.count ldepth ldepth.mean lmiss; do
+        test -s "/work/scan$n.$suffix"
+        cmp "/work/scan1.$suffix" "/work/scan$n.$suffix"
+    done
+done
+test ! -e /work/scan.bcf.csi
 printf 'PORTABLE_PASS %s\n' "$(
     . /etc/os-release
     printf '%s' "$PRETTY_NAME"

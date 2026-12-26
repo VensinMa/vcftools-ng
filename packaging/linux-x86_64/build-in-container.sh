@@ -19,27 +19,37 @@ mkdir -p "${work_directory}/downloads" "${dependency_prefix}" \
     "${package_root}/bin" "${package_root}/lib" \
     "${package_root}/libexec" "${package_root}/LICENSES"
 
-yum install -y \
-    blas-devel \
-    devtoolset-11-gcc-c++ \
-    lapack-devel \
-    zlib-devel \
-    >/dev/null
+# A pre-provisioned manylinux build image can run with networking disabled.
+if [[ ! -x /opt/rh/devtoolset-11/root/usr/bin/g++ ]] ||
+    ! rpm -q blas-devel lapack-devel zlib-devel >/dev/null; then
+    yum install -y \
+        blas-devel \
+        devtoolset-11-gcc-c++ \
+        lapack-devel \
+        zlib-devel \
+        >/dev/null
+fi
 
 # shellcheck source=/dev/null
 source /opt/rh/devtoolset-11/enable
 export CC=gcc
 export CXX=g++
 
-curl -fsSL \
-    "https://github.com/samtools/htslib/releases/download/${htslib_version}/htslib-${htslib_version}.tar.bz2" \
-    -o "${work_directory}/downloads/htslib.tar.bz2"
-curl -fsSL \
-    "https://github.com/samtools/bcftools/releases/download/${bcftools_version}/bcftools-${bcftools_version}.tar.bz2" \
-    -o "${work_directory}/downloads/bcftools.tar.bz2"
-curl -fsSL \
-    "https://github.com/ebiggers/libdeflate/archive/refs/tags/v${libdeflate_version}.tar.gz" \
-    -o "${work_directory}/downloads/libdeflate.tar.gz"
+if [[ -d /source-archives ]]; then
+    for name in htslib.tar.bz2 bcftools.tar.bz2 libdeflate.tar.gz; do
+        cp "/source-archives/$name" "${work_directory}/downloads/$name"
+    done
+else
+    curl -fsSL \
+        "https://github.com/samtools/htslib/releases/download/${htslib_version}/htslib-${htslib_version}.tar.bz2" \
+        -o "${work_directory}/downloads/htslib.tar.bz2"
+    curl -fsSL \
+        "https://github.com/samtools/bcftools/releases/download/${bcftools_version}/bcftools-${bcftools_version}.tar.bz2" \
+        -o "${work_directory}/downloads/bcftools.tar.bz2"
+    curl -fsSL \
+        "https://github.com/ebiggers/libdeflate/archive/refs/tags/v${libdeflate_version}.tar.gz" \
+        -o "${work_directory}/downloads/libdeflate.tar.gz"
+fi
 
 echo "${htslib_sha256}  ${work_directory}/downloads/htslib.tar.bz2" \
     | sha256sum --check --status
@@ -83,11 +93,13 @@ pushd "${work_directory}/bcftools-${bcftools_version}" >/dev/null
 # Keep the private helper relocatable even when it is invoked directly by a
 # package diagnostic instead of through bin/vcftools-ng. The doubled dollar is
 # consumed by make and the backslash preserves the remaining dollar for the
-# linker, producing a literal $ORIGIN/../lib runtime search path.
+# linker, producing a literal $ORIGIN/../lib runtime search path. Use
+# DT_RPATH for both private executables so the path is inherited by
+# dependencies of libhts and liblapack in a minimal runtime image.
 # shellcheck disable=SC2016
 CPPFLAGS="-I${dependency_prefix}/include" \
 PKG_CONFIG_PATH="${dependency_prefix}/lib/pkgconfig" \
-LDFLAGS="-L${dependency_prefix}/lib -Wl,-rpath-link,${dependency_prefix}/lib "'-Wl,-rpath,\$$ORIGIN/../lib' \
+LDFLAGS="-L${dependency_prefix}/lib -Wl,-rpath-link,${dependency_prefix}/lib "'-Wl,--disable-new-dtags,-rpath,\$$ORIGIN/../lib' \
 ./configure \
     --prefix="${dependency_prefix}" \
     --with-htslib="${dependency_prefix}" \
@@ -102,6 +114,7 @@ cmake \
     -B "${work_directory}/build" \
     -DCMAKE_BUILD_TYPE=Release \
     -DBUILD_TESTING=OFF \
+    -DCMAKE_EXE_LINKER_FLAGS=-Wl,--disable-new-dtags \
     -DVCFTOOLS_NG_DEFER_LAPACK=OFF \
     -DCMAKE_INSTALL_PREFIX="${package_root}" \
     -DCMAKE_INSTALL_BINDIR=libexec \
@@ -166,8 +179,8 @@ while ((queue_index < ${#dependency_queue[@]})); do
     )
 done
 
+# Do not let the build environment hide a missing transitive dependency.
 unset LD_LIBRARY_PATH
-export LD_LIBRARY_PATH="${package_root}/lib"
 
 for executable in \
     "${package_root}/libexec/vcftools-ng.bin" \
@@ -195,6 +208,10 @@ for source_path in "${dependency_sources[@]}"; do
     done < <(rpm -qL "${rpm_package}" | grep '^/usr/share/licenses/' || true)
     rmdir "${license_target}" 2>/dev/null || true
 done
+
+# A source checkout may have a private umask. Everyone must be able
+# to read the notices, licenses and documentation in a shared install.
+chmod -R a+rX,go-w "${package_root}"
 
 strip --strip-unneeded \
     "${package_root}/libexec/vcftools-ng.bin" \
