@@ -152,8 +152,15 @@ cp "${dependency_prefix}/bin/bcftools" \
     "${package_root}/libexec/bcftools.bin"
 cp /source/packaging/linux-x86_64/launcher.sh \
     "${package_root}/bin/vcftools-ng"
-cp /source/packaging/linux-x86_64/README.portable.md \
-    "${package_root}/README.md"
+# Source READMEs can refer to the last published release while a new
+# archive is being qualified. Ship versioned portable instructions instead.
+for lang in "" ".zh-CN"; do
+    guide="README${lang}.md"
+    sed "s/@VERSION@/${version}/g" \
+        "/source/packaging/linux-x86_64/README.portable${lang}.md" \
+        >"${package_root}/${guide}"
+    cp "${package_root}/${guide}" "${package_root}/share/doc/vcftools_ng/${guide}"
+done
 cp /source/LICENSE "${package_root}/LICENSES/vcftools-ng-LICENSE"
 cp /source/NOTICE "${package_root}/NOTICE"
 cp "${work_directory}/htslib-${htslib_version}/LICENSE" \
@@ -165,7 +172,6 @@ cp "${work_directory}/lapack-${lapack_version}/LICENSE" \
 cp "${work_directory}/libdeflate-${libdeflate_version}/COPYING" \
     "${package_root}/LICENSES/libdeflate-LICENSE"
 
-sed -i "s/@VERSION@/${version}/g" "${package_root}/README.md"
 chmod 0755 "${package_root}/bin/vcftools-ng" \
     "${package_root}/libexec/bcftools.bin" \
     "${package_root}/libexec/vcftools-ng.bin"

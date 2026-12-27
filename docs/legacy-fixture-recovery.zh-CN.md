@@ -1,5 +1,7 @@
 # 恢复历史测试夹具和原版输出
 
+> **归档说明**　v1.0.1 起，205 样本的专项复测已从常规开发和发布流程移除。下文按迁移时的原始清单保留历史摘要与恢复方法。新验收按变异类型、基因型和输出任务组织。
+
 ## EPYC 工作站复核结果（2026-12-26）
 
 本次按历史 SHA-256 恢复了主夹具的五份文件、Flags 的两份文件和三格式七滤的三份完整原版输出。110 项标准文件中已核实 108 项，包含仓库原有 59 项、旧 Git 存档找回 31 项、独立原版重新生成 18 项。仍缺 GATK 的两份标准输出及对应输入。下文原始缺件表记录迁移时的状态。[新验收报告](../benchmarks/results/adaptive-20261226/README.zh-CN.md)和[逐项状态](../benchmarks/results/adaptive-20261226/recovery/golden-status.tsv)记录当前进展。
@@ -13,7 +15,7 @@
 在仓库根目录按[服务器说明](server-baseline.zh-CN.md)设置 PATH。下列路径变量指向现有校验目录或新建实验的父目录。各生成命令都使用新目标目录。
 
 ```bash
-lab=/data/ssd2t/vensin/workspace/vcftools-ng-lab
+lab=$(realpath ../vcftools-ng-lab)
 a="$lab/adaptive-20261226"
 bin="$a/final/candidate"
 ./benchmarks/rebuild-legacy-fixtures.sh verify "$PWD" "$a/fixtures/recovered"
@@ -143,7 +145,7 @@ tests/create-gatk-fixture.sh "$gatk_source" "$stage/osmanthus205.gatk.23chr_1k" 
 ```
 
 - [ ] **Flags** 用 [v0.13.2 环境记录](../benchmarks/results/v0132-development-gate/environment.txt)核对普通 VCF 和 BCF 的哈希。另查 TBI、CSI 计数及压缩文本解压结果。这里未找到两个索引的独立历史哈希。保留 `PASS;LowDP` 和 `LowDP;PASS` 的次序。用于其他矩阵的 `normalized.23k.bcf` 不可替代该文件。
-- [ ] **GATK** 对照[原始来源说明](../tests/fixtures/osmanthus205.gatk.23chr_1k.provenance.txt)中的源文件大小和 SHA、四份压缩文件与索引 SHA。Chr01 至 Chr23 各 1,000 条，七滤后应保留 1,059 条。普通 VCF 哈希见上述 v0.13.2 记录。412 样本数据无法重建这组文件。
+- **历史归档**　GATK 对照[原始来源说明](../tests/fixtures/osmanthus205.gatk.23chr_1k.provenance.txt)中的源文件大小和 SHA、四份压缩文件与索引 SHA。Chr01 至 Chr23 各 1,000 条，七滤后应保留 1,059 条。普通 VCF 哈希见上述 v0.13.2 记录。412 样本数据无法重建这组文件。
 
 ## 3. 仅对缺件重建原版输出
 
@@ -157,5 +159,5 @@ tests/create-gatk-fixture.sh "$gatk_source" "$stage/osmanthus205.gatk.23chr_1k" 
 ## 4. 恢复验收
 
 1. 将已核验的输入和标准文件按历史相对路径放入独立验证工作树，保留原档。执行 `sha256sum --check --strict tests/golden/SHA256SUMS`，再执行第 2 节的独立锁检查。只验现有文件会漏报缺件。
-2. 重新运行 CMake 配置，使用 `ctest --test-dir "$build" -N` 核对 `gatk_fixture_compatibility`、`input_backend_differential`、`differential_compatibility`、`adaptive_counts`、`adaptive_index_policy` 后再运行测试。v0.14.3 以主 BCF 的存在决定是否注册后四项，其中多项实际读取 Flags 夹具。缺件时其余测试通过不代表历史回归通过。
+2. 重新运行 CMake 配置，使用 `ctest --test-dir "$build" -N` 核对 `input_backend_differential`、`differential_compatibility`、`adaptive_counts`、`adaptive_index_policy` 后再运行测试。v0.14.3 以主 BCF 的存在决定是否注册这四项，其中多项实际读取 Flags 夹具。缺件时其余测试通过不代表历史回归通过。
 3. [开发验收](benchmark-workflow.md)另需三格式七滤任务在 1、2、4、8、16、32 线程逐文件比较。历史版本脚本会读取旧机计时，当前开发门禁的原版秒数和速度比已改为 NA。用独立结果目录保存 EPYC 同机对照，单列未跑、失败、哈希匹配和完整文件匹配。

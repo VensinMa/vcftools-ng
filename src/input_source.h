@@ -6,6 +6,7 @@
 #include <functional>
 #include <memory>
 #include <set>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -147,6 +148,12 @@ public:
     virtual SelectionCounts selection_counts() const noexcept { return {}; }
     virtual std::size_t projected_gt_records() const noexcept { return 0; }
 };
+
+// Keep VCF metadata verbatim and project only #CHROM. An empty span
+// retains all columns. Selected names must be in input order.
+std::string read_text_vcf_header(
+    htsFile* input, const std::string& path,
+    std::span<const std::string> selected = {});
 
 // Read identical plain, gzip and BGZF position lists for both text kernels.
 void for_each_position(

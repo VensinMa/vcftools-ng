@@ -289,32 +289,6 @@ struct HeaderLayout {
     std::vector<std::string> sample_names;
 };
 
-std::string read_text_vcf_header(
-    htsFile* input, const std::string& path) {
-    KStringBuffer line;
-    std::string header;
-    int status = 0;
-    while ((status = hts_getline(input, '\n', &line.value)) >= 0) {
-        std::string_view text(line.value.s, line.value.l);
-        if (!text.empty() && text.back() == '\r') {
-            text.remove_suffix(1);
-        }
-        if (text.empty() || text.front() != '#') {
-            fail("VCF data appeared before #CHROM header: " + path);
-        }
-        header.append(text);
-        header.push_back('\n');
-        if (text.rfind("#CHROM\t", 0) == 0) {
-            return header;
-        }
-    }
-    if (status < -1) {
-        fail(
-            "HTSlib failed while reading the VCF header: " + path);
-    }
-    fail("Could not find #CHROM header: " + path);
-}
-
 struct PlainShard {
     std::uint64_t begin = 0;
     std::uint64_t end = 0;
@@ -935,72 +909,6 @@ std::vector<std::size_t> selected_sample_indices(
         return {};
     }
     return selected;
-}
-
-std::string subset_text_vcf_header(
-    std::string_view header,
-    const std::vector<std::size_t>& selected_samples) {
-    if (selected_samples.empty()) {
-        return std::string(header);
-    }
-    const std::size_t chrom_begin = header.rfind("#CHROM\t");
-    if (chrom_begin == std::string_view::npos) {
-        fail("Could not find #CHROM line while subsetting VCF header");
-    }
-    const std::size_t chrom_end = header.find('\n', chrom_begin);
-    const std::string_view line = header.substr(
-        chrom_begin,
-        chrom_end == std::string_view::npos
-            ? std::string_view::npos
-            : chrom_end - chrom_begin);
-    std::array<std::string_view, 9> fixed{};
-    std::size_t begin = 0;
-    for (std::size_t column = 0; column < fixed.size(); ++column) {
-        const std::size_t end = line.find('\t', begin);
-        if (end == std::string_view::npos) {
-            fail("VCF #CHROM header has fewer than nine fixed columns");
-        }
-        fixed[column] = line.substr(begin, end - begin);
-        begin = end + 1;
-    }
-
-    std::string output;
-    output.reserve(header.size());
-    output.append(header.substr(0, chrom_begin));
-    for (std::size_t column = 0; column < fixed.size(); ++column) {
-        if (column != 0) {
-            output.push_back('\t');
-        }
-        output.append(fixed[column]);
-    }
-    std::size_t selected_cursor = 0;
-    for (std::size_t sample = 0;
-         selected_cursor < selected_samples.size(); ++sample) {
-        const std::size_t end = line.find('\t', begin);
-        const std::string_view value = line.substr(
-            begin,
-            end == std::string_view::npos
-                ? std::string_view::npos
-                : end - begin);
-        if (sample == selected_samples[selected_cursor]) {
-            output.push_back('\t');
-            output.append(value);
-            ++selected_cursor;
-        }
-        if (end == std::string_view::npos) {
-            break;
-        }
-        begin = end + 1;
-    }
-    if (selected_cursor != selected_samples.size()) {
-        fail("Selected sample index is absent from VCF #CHROM header");
-    }
-    output.push_back('\n');
-    if (chrom_end != std::string_view::npos &&
-        chrom_end + 1 < header.size()) {
-        output.append(header.substr(chrom_end + 1));
-    }
-    return output;
 }
 
 struct PositionSelectionCursor {
@@ -3038,10 +2946,13 @@ FastSiteStatsSummary run_plain_site_stats(
         if (!header_input) {
             fail("Could not open plain VCF header: " + input_path);
         }
-        const std::string raw_header =
-            read_text_vcf_header(header_input.get(), input_path);
-        effective_plan.recode_sink(subset_text_vcf_header(
-            raw_header, selected_samples));
+        std::vector<std::string> names;
+        names.reserve(selected_samples.size());
+        for (const auto index : selected_samples) {
+            names.push_back(header.sample_names[index]);
+        }
+        effective_plan.recode_sink(input::read_text_vcf_header(
+            header_input.get(), input_path, names));
     }
     const auto shards = build_plain_shards(
         input_path, header.data_start, file_size,
@@ -4118,7 +4029,7 @@ std::optional<FastSiteStatsSummary> run_fast_text_site_stats(
     const bool is_bgzf = compression == bgzf;
     if (effective_plan.recode) {
         const std::string header =
-            read_text_vcf_header(probe.get(), input_path);
+            input::read_text_vcf_header(probe.get(), input_path);
         effective_plan.recode_sink(header);
     }
     if (is_bgzf) {

@@ -1,5 +1,7 @@
 # vcftools-ng @VERSION@ portable Linux x86_64
 
+[简体中文](README.zh-CN.md)
+
 This archive is ready to run after extraction. `bin` contains only the public
 `vcftools-ng` launcher. Private bcftools 1.24 support for automatic CSI
 construction is stored under `libexec`. HTSlib 1.24 and the required non-glibc
@@ -27,4 +29,4 @@ The Linux scheduler considers simultaneously running commands with the same
 user and CPU allocation. It needs no launcher or memory binding. Explicit
 budgets still obey inherited CPU limits.
 
-[Source, documentation and licenses](https://github.com/VensinMa/vcftools-ng)
+[Source, documentation and licenses](https://github.com/VensinMa/vcftools-ng/tree/v@VERSION@)

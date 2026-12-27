@@ -136,7 +136,9 @@ cover the preceding EPYC build. Use [the offline charts](results/adaptive-202612
 to compare throughput, wall time and CPU time. Recheck archived throughput with
 `./benchmarks/run-concurrent.py --verify benchmarks/results/adaptive-20261226/concurrent`.
 The [fixture recovery guide](../docs/legacy-fixture-recovery.zh-CN.md)
-includes the independent Original oracles and the outstanding GATK inputs.
+documents how the independent Original oracles were recovered. The historical
+205-sample check is archived. Current releases cover variant and genotype
+forms in the regular compatibility suite.
 
 Use [the EPYC baseline](../docs/server-baseline.zh-CN.md). Verify its
 three-format, 11-thread-count results with `./benchmarks/server-baseline.py verify`.

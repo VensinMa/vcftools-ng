@@ -3098,6 +3098,64 @@ void RecordDeleter::operator()(bcf1_t* record) const noexcept {
     }
 }
 
+std::string read_text_vcf_header(
+    htsFile* input, const std::string& path,
+    std::span<const std::string> selected) {
+    KStringBuffer line;
+    std::string header;
+    int status = 0;
+    while ((status = hts_getline(input, '\n', &line.value)) >= 0) {
+        std::string_view text(line.value.s, line.value.l);
+        if (!text.empty() && text.back() == '\r') {
+            text.remove_suffix(1);
+        }
+        if (text.empty() || text.front() != '#') {
+            fail("VCF data appeared before #CHROM header: " + path);
+        }
+        const bool columns = text.starts_with("#CHROM\t");
+        if (columns && !selected.empty()) {
+            // HTSlib's formatted header can add a PASS declaration or
+            // move it ahead of the user's FILTER definitions. Keep the
+            // original nine fixed columns, then copy the selected names.
+            std::size_t offset = 0;
+            for (int i = 0; i < 9; ++i) {
+                const auto end = text.find('\t', offset);
+                if (end == std::string_view::npos) {
+                    fail("Missing sample columns in VCF header: " + path);
+                }
+                offset = end + 1;
+            }
+            header.append(text.substr(0, offset - 1));
+            for (const auto& name : selected) {
+                while (true) {
+                    if (offset >= text.size()) {
+                        fail("Selected sample absent from VCF header: " + path);
+                    }
+                    const auto end = text.find('\t', offset);
+                    const auto field = text.substr(offset, end - offset);
+                    offset = end == std::string_view::npos ? text.size() : end + 1;
+                    if (field == name) {
+                        header.push_back('\t');
+                        header.append(field);
+                        break;
+                    }
+                }
+            }
+        } else {
+            header.append(text);
+        }
+        header.push_back('\n');
+        if (columns) {
+            return header;
+        }
+    }
+    if (status < -1) {
+        fail(
+            "HTSlib failed while reading the VCF header: " + path);
+    }
+    fail("Could not find #CHROM header: " + path);
+}
+
 void for_each_position(
     const std::string& path,
     const std::function<void(const std::string&, int)>& visit) {

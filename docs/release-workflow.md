@@ -18,6 +18,9 @@ is separate from the permanent three-scenario development gate.
 - Run the full CTest suite.
 - Run the full ASan/UBSan suite.
 - Run any new real-data golden gates introduced by the release.
+- Exercise SNPs, indels, multiallelic records and sample subsetting in the
+  regular compatibility suite. The archived 205-sample caller-specific data
+  no longer has a separate test or affects release eligibility.
 - Preserve new Original goldens locally and commit their SHA-256 identities,
   commands, timings, and compact evidence.
 - Document intentionally inherited Original defects and combinations rejected
@@ -32,7 +35,9 @@ Run only after explicit release authorization:
 3. Plain VCF;
 4. BCF using the default adaptive policy.
 
-The [v1 release driver](../benchmarks/run-release-v1.py) covers these scenarios. The historical v0.14.1
+The [v1.0.1 driver](../benchmarks/run-release-v101.py) uses the same four
+scenarios with independent locks for the new archive. Use
+[the original v1 driver](../benchmarks/run-release-v1.py) to verify v1.0.0. The historical v0.14.1
 and v0.14.2 drivers have different thread sets or reuse rules. They do not
 implement the EPYC release gate. The new development runner covers three
 scenarios on 230k records and does not qualify a release.

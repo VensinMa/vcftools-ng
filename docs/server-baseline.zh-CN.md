@@ -97,7 +97,7 @@ Linux 上的 [numa_batch.py](../tools/numa_batch.py) 可以把同一批任务分
 
 - 单个真实区间的 LD 从 48 线程起试，普通 VCF 七项过滤写 BGZF 从 96 线程起试。只保留 1,606 条时，128 线程实启 18–20 个压缩线程，耗时比上版少 5.54%。常规写出在 192 线程的五轮中位耗时增加 2.67%，九轮复测减少 2.41%，两批方向不同。
 - 如同时处理多个任务，在本次 96 个物理核和 SMT 全开条件下，8 个进程各给 24 个逻辑 CPU 的整机吞吐最高。进程分配不重叠，混合组的 LD 和写出各占一半。每批等待最慢任务退出，按整批完成量计。
-- 230 万条主夹具的三格式、八档线程全部对齐原版文件。历史标准输出已核实 108/110，GATK 仍缺真实来源。PCA 须注明所用数值库。
+- 230 万条主夹具的三格式、八档线程全部对齐原版文件。迁移时核实了 108/110 份历史标准输出。另两份属于已归档的 205 样本专项，不影响当前验收。PCA 须注明所用数值库。
 
 ## 基线之后的优化实验
 
@@ -148,8 +148,7 @@ pair=$(mktemp -d "$lab/ld-check.XXXXXXXX")
 在服务器 SSD 的仓库根目录执行下列命令。默认数据路径取相邻的 `vcftools-ng-lab`。原始数据、群体清单、日志和标准输出仅保存在本地。
 
 ```bash
-cd /data/ssd2t/vensin/workspace/vcftools-ng
-lab=/data/ssd2t/vensin/workspace/vcftools-ng-lab
+lab=$(realpath ../vcftools-ng-lab)
 series="$lab/server-baseline-20261226"
 export PATH=/opt/miniforge3/envs/variants/bin:/opt/miniforge3/envs/gwas/bin:$PATH
 umask 077

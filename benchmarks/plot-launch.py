@@ -2,6 +2,7 @@
 """Render the EPYC v1 qualification tables as a self-contained HTML report."""
 import argparse
 import csv
+import html
 import json
 from collections import defaultdict
 from pathlib import Path
@@ -249,13 +250,15 @@ def dataset(root):
 
 
 def render(root):
-    return HTML.replace("__DATA__", json.dumps(dataset(root), ensure_ascii=False,
-                                               separators=(",", ":")).replace("<", "\\u003c"))
+    manifest = root / "qualification/manifest.json"
+    version = json.loads(manifest.read_text())["version"] if manifest.exists() else "1.0.0"
+    data = json.dumps(dataset(root), ensure_ascii=False, separators=(",", ":"))
+    return HTML.replace("__VERSION__", html.escape(version)).replace("__DATA__", data.replace("<", "\\u003c"))
 
 
 HTML = '''<!doctype html>
 <html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>vcftools-ng 1.0.0 · EPYC 性能与一致性</title>
+<title>vcftools-ng __VERSION__ · EPYC 性能与一致性</title>
 <style>
 *{box-sizing:border-box}body{margin:0;color:#192e3d;background:#f5f7fa;font:15px/1.6 system-ui,sans-serif;font-variant-numeric:tabular-nums}
 main{max-width:1190px;padding:35px 4vw 70px;margin:auto}header{display:flex;justify-content:space-between;align-items:center;gap:20px}
@@ -288,7 +291,7 @@ details[open] summary .name:before{content:"−"}.num{text-align:right;white-spa
 .grid .name,.grid .bar{grid-column:1/-1}.grid .bar{margin:5px 0}.head span:nth-child(-n+2){display:none}.grid span:nth-child(3){text-align:left}
 summary{padding:13px 9px}button{font-size:14px;padding:6px 8px}.keys{display:none}.controls{gap:6px}.num{font-size:14px}}
 </style>
-<main><header><div><div class="eyebrow">VCFTOOLS-NG · 1.0.0</div><h1>服务器性能与结果验证</h1>
+<main><header><div><div class="eyebrow">VCFTOOLS-NG · __VERSION__</div><h1>服务器性能与结果验证</h1>
 <div class="dim">双路 AMD EPYC 7A23 · 96 核 · 192 个逻辑 CPU</div></div><span id="tag"></span></header>
 <nav id="tabs" aria-label="对比项目"></nav>
 <section><h2 id="heading"></h2><p id="note"></p><div id="highlights"></div>

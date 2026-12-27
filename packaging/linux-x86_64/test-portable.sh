@@ -38,7 +38,14 @@ cd /work
 tar -xzf "/dist/$ARCHIVE_NAME"
 package_root="/work/${ARCHIVE_NAME%.tar.gz}"
 
-"$package_root/bin/vcftools-ng" --version
+version=$("$package_root/bin/vcftools-ng" --version)
+printf '%s\n' "$version"
+test "$ARCHIVE_NAME" = "vcftools-ng-v${version#vcftools-ng }-linux-x86_64.tar.gz"
+for guide in README.md README.zh-CN.md; do
+    grep -Fq "# $version " "$package_root/$guide"
+    grep -Fq "/tree/v${version#vcftools-ng }" "$package_root/$guide"
+    cmp "$package_root/$guide" "$package_root/share/doc/vcftools_ng/$guide"
+done
 test "$(find "$package_root/bin" -maxdepth 1 -type f | wc -l)" -eq 1
 bcftools_version=$(
     "$package_root/libexec/bcftools.bin" --version | head -n 2

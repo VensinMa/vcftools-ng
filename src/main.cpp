@@ -32,6 +32,7 @@
 #include <numeric>
 #include <optional>
 #include <set>
+#include <span>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -4773,24 +4774,20 @@ public:
         }
         if (options.output_recode ||
             options.output_recode_vcf_gz) {
-            std::string bcf_header_text;
-            kstring_t formatted_header{0, 0, nullptr};
-            const char* header_data = nullptr;
-            std::size_t header_size = 0;
-            if (input_is_bcf(options.input)) {
-                bcf_header_text =
-                    original_compatible_bcf_vcf_header(
-                        options.input, header);
-                header_data = bcf_header_text.data();
-                header_size = bcf_header_text.size();
+            std::string header_text;
+            if (options.input_bcf) {
+                header_text = original_compatible_bcf_vcf_header(
+                    options.input, header);
             } else {
-                if (bcf_hdr_format(
-                        header, 0, &formatted_header) != 0) {
-                    std::free(formatted_header.s);
-                    fail("Could not format VCF header");
+                HtsFilePtr input(hts_open(options.input.c_str(), "r"));
+                if (!input) {
+                    fail("Could not open VCF header: " + options.input);
                 }
-                header_data = formatted_header.s;
-                header_size = formatted_header.l;
+                header_text = vcftools_ng::input::read_text_vcf_header(
+                    input.get(), options.input,
+                    sample_selection_active
+                        ? std::span<const std::string>(sample_names_)
+                        : std::span<const std::string>{});
             }
             if (options.output_recode) {
                 if (options.output_stdout) {
@@ -4800,17 +4797,16 @@ public:
                     recode_stream_ = &recode_;
                 }
                 recode_stream_->write(
-                    header_data,
-                    static_cast<std::streamsize>(header_size));
+                    header_text.data(),
+                    static_cast<std::streamsize>(header_text.size()));
             }
             if (options.output_recode_vcf_gz) {
                 recode_vcf_gz_ =
                     std::make_unique<DeterministicBgzfWriter>(
                         options.output_prefix + ".recode.vcf.gz",
                         resources_.vcf_compression_threads);
-                recode_vcf_gz_->append(header_data, header_size);
+                recode_vcf_gz_->append(header_text.data(), header_text.size());
             }
-            std::free(formatted_header.s);
             if (options.output_recode && !*recode_stream_) {
                 fail("Could not write recoded VCF header");
             }

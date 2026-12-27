@@ -57,6 +57,12 @@ variant allele was synthesized. Rebuild it with:
 VCFtools 0.1.17 reads the BGZF VCF encoding to create the flag goldens;
 `vcftools-ng` reads the byte-equivalent BCF encoding.
 
+### Archived 205-sample fixture
+
+This section records historical provenance. Starting with v1.0.1, CTest
+does not register a separate caller-specific check, even when these files
+are present. Keep its historical identities separate from current data.
+
 `osmanthus205.gatk.23chr_1k` is the independent GATK-origin compatibility
 fixture. It preserves the original header and the first 1,000 records from
 each of `Chr01` through `Chr23`, all 205 samples, and 23,000 records total.
@@ -78,6 +84,8 @@ Original VCFtools 0.1.17 goldens for the seven-filter `--counts` and
 `tests/golden/gatk205-seven-filter.*`; their hashes are tracked in
 `tests/golden/SHA256SUMS`. Run `tests/gatk_fixture_compatibility.sh` to compare
 Plain/BGZF direct recode and BCF statistics against those oracles.
+
+### Genotype coverage
 
 `genotype-forms.vcf` is the small synthetic complement to the two real-data
 fixtures. It covers phased and unphased diploids, both allele orders, leading

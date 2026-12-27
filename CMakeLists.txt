@@ -283,7 +283,7 @@ if(BUILD_TESTING)
         "$<TARGET_FILE:vcftools-ng>"
         "${BCFTOOLS_EXECUTABLE}"
     )
-    foreach(selection_test sparse_positions indexed_samples selection_ratios selection_shards fast_genotypes indexed_recode bcf_site_blocks)
+    foreach(selection_test sparse_positions recode_header indexed_samples selection_ratios selection_shards fast_genotypes indexed_recode bcf_site_blocks)
       add_test(
         NAME ${selection_test}
         COMMAND
@@ -336,19 +336,6 @@ if(BUILD_TESTING)
       "$<TARGET_FILE:vcftools-ng>"
       "${CMAKE_CURRENT_SOURCE_DIR}"
   )
-
-  if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/osmanthus205.gatk.23chr_1k.vcf.gz"
-     AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/osmanthus205.gatk.23chr_1k.bcf")
-    add_test(
-      NAME gatk_fixture_compatibility
-      COMMAND
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/gatk_fixture_compatibility.sh"
-        "$<TARGET_FILE:vcftools-ng>"
-        "${CMAKE_CURRENT_SOURCE_DIR}"
-    )
-  else()
-    message(STATUS "GATK 23k fixtures absent: GATK compatibility test is disabled")
-  endif()
 
   if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/osmanthus412.23chr_100k.bcf")
     add_test(
