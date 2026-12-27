@@ -32,7 +32,7 @@ Run only after explicit release authorization:
 3. Plain VCF;
 4. BCF using the default adaptive policy.
 
-These are requirements for the next release driver. The historical v0.14.1
+The [v1 release driver](../benchmarks/run-release-v1.py) covers these scenarios. The historical v0.14.1
 and v0.14.2 drivers have different thread sets or reuse rules. They do not
 implement the EPYC release gate. The new development runner covers three
 scenarios on 230k records and does not qualify a release.
@@ -75,8 +75,8 @@ package verification. README, technical records, and Release notes must label
 the full-data values as inherited and must not present them as new
 measurements.
 
-The next driver must support `GATE_ONLY=1` for explicitly authorized staged qualification. Publication may proceed only after all first-repeat
-candidate gates pass (44 for the EPYC four-scenario, eleven-thread matrix).
+Use `GATE_ONLY=1` for staged qualification. Publication may proceed only after all first-repeat
+candidate gates pass (48 on EPYC, with four scenarios, eleven explicit budgets and one default per scenario).
 Documentation and Release notes must then label every
 value as single-run, state that follow-up repeats are pending, and avoid
 multi-run mean or monotonic-scaling claims. Resume later with `GATE_ONLY=0`; completed

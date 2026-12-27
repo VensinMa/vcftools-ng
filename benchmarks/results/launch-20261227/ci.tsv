@@ -1,0 +1,7 @@
+commit	workflow	job	name	result
+68e3caaece8593229ab31e0f6cdea3035ead0ac8	52025056156	160858042795	sanitizers	success
+68e3caaece8593229ab31e0f6cdea3035ead0ac8	52025056156	160858043052	build-and-test (ubuntu-24.04, clang)	success
+68e3caaece8593229ab31e0f6cdea3035ead0ac8	52025056156	160858043075	shellcheck	success
+68e3caaece8593229ab31e0f6cdea3035ead0ac8	52025056156	160858043134	build-and-test (ubuntu-24.04, gcc)	success
+68e3caaece8593229ab31e0f6cdea3035ead0ac8	52025056156	160858043196	build-and-test (ubuntu-22.04, clang)	success
+68e3caaece8593229ab31e0f6cdea3035ead0ac8	52025056156	160858043251	build-and-test (ubuntu-22.04, gcc)	success

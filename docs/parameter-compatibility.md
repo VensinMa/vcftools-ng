@@ -1,6 +1,6 @@
 # Parameter compatibility and optimization status
 
-This document describes the v0.14.2 command-line surface. VCFtools 0.1.17
+This document covers the v1.0.0 candidate and preserves earlier compatibility records. VCFtools 0.1.17
 source and output files are the compatibility oracle.
 
 The terms below are deliberately separate:
@@ -72,7 +72,7 @@ These options are additions, not Original-compatible parameter names:
 
 | Extension | Purpose and validation |
 |---|---|
-| `--threads N`, `-t N` | Sets the process-tree CPU budget. On Linux vcftools-ng and automatic bcftools children inherit an affinity set of at most N CPUs; waiting I/O workers may overlap. When omitted, scheduler, affinity, cgroup, and hardware limits are intersected and automatic selection is capped at 128. |
+| `--threads N`, `-t N` | Linux limits the process tree to at most N allowed CPUs. Omit the option for automatic sharing across commands with the same user and effective allocation. The normal automatic limit is 128. Whole-file text conversion and eligible plain VCF counts may use one node with 32 cores in automatic mode. Explicit budgets bypass this adjustment. Eligible single large indexed counts can use all visible SMT2 threads up to 192. [Allocation and exceptions](../TECHNICAL_REFERENCE.md) |
 | `--batch-size N` | Tunes the bounded generic pipeline batch size. |
 | `--input FILE` | Auto-detected input alias for `--vcf`/`--gzvcf`/`--bcf`. |
 | `--compat exact` | Explicitly selects the only currently implemented compatibility mode. |
@@ -137,7 +137,8 @@ the real GATK fixture contains phased calls, haploid `.`, and multiallelic
 diploids using allele indices 2-4. A locked synthetic Original gate further
 covers reverse heterozygotes, both orientations of partial missingness,
 phased partial missingness, called haploids, and multi-digit allele indices.
-See the [GT compatibility audit](../benchmarks/results/v0132-development-gate/GT_COMPATIBILITY.md).
+See the [v0.13.2 development record](../benchmarks/results/v0132-development-gate/README.md)
+and the current [genotype regression tests](../tests/fast_genotypes.sh).
 The `--missing-site` gate also preserves Original's phased trailing-missing
 haploid interpretation (OVI-011) without changing allele counts or filters.
 

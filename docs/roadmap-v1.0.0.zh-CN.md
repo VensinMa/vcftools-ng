@@ -1,6 +1,6 @@
 # vcftools-ng v1.0.0 开发路线
 
-**下一阶段的版本目标为 v1.0.0。** 当前源码标记为 `1.0.0-dev`，尚未发布。已发布版本与下载链接仍指向 v0.14.3。继续使用共享解码、按序提交和事务输出架构，保留已有命令行和 VCFtools 0.1.17 兼容语义。
+**v1.0.0 已通过全量首轮验收。** 保留共享解码、有序提交、事务输出和现有命令行。首轮 48 个组合均为单次测量，后续重复暂未计入。 **本次未复测历史 GATK 数据。** 205 样本原始输入及两份参考文件缺失。验收使用现有的 412 样本真实数据。
 
 ## 两种用法分别验收
 
@@ -23,12 +23,20 @@ vcftools-ng --gzvcf input.vcf.gz --counts --threads 32 --out result32
 | 阶段 | 内容 | 验收重点 |
 | --- | --- | --- |
 | 已完成 | 全样本双等位 GT 和 GT:DP 扫描，大文件计数按需使用 SMT | [全样本基准](../benchmarks/results/v1-20261226/README.zh-CN.md)，保留通用解析回退 |
-| 本轮 | 整条染色体快速读取、BCF 有序分块和自动并发调度 | [同机实测与验证](../benchmarks/results/dispatch-20261226/README.zh-CN.md)，覆盖默认、手动、混合、错峰、限额与异常回收 |
-| 下一轮 | 降低短任务识别并发时的等待开销，优先复查 2 个默认 BCF 进程的 P90 及压缩 VCF 的 2、8 进程耗时。改善手动 64 线程和默认任务同时读取大文件时的负载分配 | 对照[手动等分](../benchmarks/results/dispatch-20261226/defaults/summary.tsv)、[启动顺序](../benchmarks/results/dispatch-20261226/arrivals/summary.tsv)和[各进程耗时](../benchmarks/results/dispatch-20261226/placement/components.tsv)。保留 8 进程同时启动和 96 进程替换测试，逐个进程检查 CPU 分配、整批耗时和 P90 |
-| 下一轮 | 改善低线程 BCF 顺序读取，减少记录分配与格式化开销 | 对比 1、2、3 线程有无索引的结果与速度，保留 4 线程分块路径作为边界对照 |
+| 已完成 | 整条染色体快速读取、BCF 有序分块和自动并发调度 | [同机实测与验证](../benchmarks/results/dispatch-20261226/README.zh-CN.md)，覆盖默认、手动、混合、错峰、限额与异常回收 |
+| 已完成 | 复测 2、4、8 进程并发与到达顺序，改进跨节点混合分配 | [短任务吞吐](../benchmarks/results/launch-20261227/burst/summary.tsv)、[混合调度](../benchmarks/results/launch-20261227/mixed/summary.tsv)和 [31 轮复测](../benchmarks/results/launch-20261227/boundary/summary.tsv)。短任务仍有波动 |
+| 已完成 | BCF 低线程顺序读取和记录复用 | [单任务](../benchmarks/results/launch-20261227/stream/summary.tsv)覆盖有无索引及 1～192 线程 |
+| 已完成 | BCF 重编码使用单节点物理核，压缩流按需分配解压与计算线程 | [五种样本比例](../benchmarks/results/launch-20261227/numa/summary.tsv)和[实际 CPU 范围](../benchmarks/results/launch-20261227/locality-portable.tsv) |
+| 已完成 | BGZF 按基因型数量细分重编码窗口，短片按需分配，保留手动预算 | [两种数据规模](../benchmarks/results/launch-20261227/text/summary.tsv)和[高线程复测](../benchmarks/results/launch-20261227/text-repeat/summary.tsv) |
 | 后续 | 压缩重编码和多项统计根据待压缩字节、队列积压、提交等待分配工作量 | 分开测 4%、25%、50%、60%、75%、100% 保留比例，兼顾稀疏与密集输出 |
 | 后续 | 继续验证长短任务混跑、LD、PCA 与其他统计 | 比较同节点与跨节点、不同数据盘和到达顺序，检查 LD 顺序、PCA 数值兼容性和 BLAS 线程限制 |
-| 发布候选 | 发布门槛与便携包复测 | 按[发布流程](release-workflow.md)完成四种输入场景、独立正确性对照、版本标识与发行包复现。真实 GATK 输入与对应标准结果仍待补齐 |
+| 已通过 | 四种全量输入场景、独立原版核对、解包重编与便携包复测 | [服务器验收](../benchmarks/results/launch-20261227/README.zh-CN.md)覆盖 48 个组合，历史 GATK 条件测试未执行 |
+
+## 下一阶段
+
+1. 在不同文件系统和冷热缓存下复测无索引大文件。分开记录扫描、建索引、等待有序写出和落盘时间，避免把内存盘结果当成实际磁盘吞吐量。
+2. 明确自动分配的边界。优先复测默认落后手动档超过 5% 的组合、长短任务先后到达以及 SMT 共用物理核时的 CPU 时间。
+3. 在已有普通 VCF 重编码对照上加入压缩输出，分别覆盖稀疏和密集结果，检查解压后的字节、文件顺序和压缩线程开销。真实 GATK 原件仍需按原散列核验。
 
 ## 性能和正确性标准
 

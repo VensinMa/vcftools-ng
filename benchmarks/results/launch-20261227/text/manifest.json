@@ -1,0 +1,61 @@
+{
+  "locks": {
+    "runner": "9f9db3645fca70f64200a4af73f9127310cb9015e024e5d4dd120328b10da956",
+    "upgrade": "c6edee75711b86832c2da4412a544cff0bf3e57abf523db59341e0067a165923",
+    "measure": "2f0007b92c81389c4fd1ee0de50c789190ca8295abfbde03486a4d7364cc5570",
+    "control": "9c72bee02255bcc92f89d75754f437c2e3e17790b6c37666c203f65d776583b6",
+    "candidate": "fb83380f3437a119ebf0cd6c00bdab05edef378c7b387ab61b7a712d1ba1b621",
+    "commands": {
+      "counts": [
+        "--counts"
+      ],
+      "recode": [
+        "--min-alleles",
+        "2",
+        "--max-alleles",
+        "2",
+        "--minGQ",
+        "10",
+        "--minQ",
+        "30",
+        "--min-meanDP",
+        "7",
+        "--max-missing",
+        "0.9",
+        "--maf",
+        "0.1",
+        "--recode-vcf",
+        "--recode-INFO-all"
+      ]
+    },
+    "inputs": {
+      "vcf": "729345211e2e5455a069a73dc1f8100f91b5dfcba81c0ca2dc3e9cf4303d420e",
+      "vcf.gz": "8d41b969834107334dcea4db2137e47de73707f40c81cf7e51258a80499480e7",
+      "vcf.gz.tbi": "81d938eac0540044ef02e585fa6d89366b267adf25069fb0bee705cf8ee86644",
+      "large-vcf": "666d4e3e20791f10efa9eaab1577b5d891fe7f7ae0eabfd109d13b88e954976a",
+      "large-vcf.gz": "54195d702f34d25d26dca06c7857de6646dbcefb8c0a82c3a82e28ceae1b5dff",
+      "large-vcf.gz.tbi": "2c5fba86e06398af2b9a43855cb006f6719920c4ce49f2b47719e8a3ea029f25"
+    },
+    "expected": {
+      "vcf-counts": "d570b1be69cfded0946c95fa2375230c9859c5be3f2d1b55a7d6e520ce294815",
+      "vcf-recode": "2448531f4080218635c1994fe769945bc765a4fa11cd72670f4794b98f7a2991",
+      "gzvcf-recode": "2448531f4080218635c1994fe769945bc765a4fa11cd72670f4794b98f7a2991",
+      "large-vcf-recode": "10f287fb3c043b6e27ce570000587ed226fbafda8754023c8c75d2ff37b80c25",
+      "large-gzvcf-recode": "10f287fb3c043b6e27ce570000587ed226fbafda8754023c8c75d2ff37b80c25",
+      "large-vcf-counts": "c2d9a316a7630f092eeec8ab89043f0a5dcc2b0bd579da95b2776bae566731cd"
+    },
+    "baseline": "2758de9f4de8eeea72b8a4c2d9f549f16a7e9da6115ccff66841abb17ab14adc"
+  },
+  "utc": "2026-12-26T23:31:11.732325+00:00",
+  "control": {
+    "launcher": "ee206a2040a1a4531b7aed386da992056fb9adbc982324c227b69b2a9fa35dca",
+    "binary": "ce675d2c023d69f68b5152b388314e208d3bdaf6d1f6a86c08eb4ec1d871004c",
+    "helper": "b3c540dc25a29f7c5e8ee4eb0cf95a676ede7dbbf96a97b74560130a9471bfbf"
+  },
+  "candidate": {
+    "launcher": "ee206a2040a1a4531b7aed386da992056fb9adbc982324c227b69b2a9fa35dca",
+    "binary": "7840ab6b87beb10c2a71752ba3e0becac7e52eafa644ae1dc5589e8bc1e54e30",
+    "helper": "b3c540dc25a29f7c5e8ee4eb0cf95a676ede7dbbf96a97b74560130a9471bfbf"
+  },
+  "timing": "Alternating builds. Portable launcher through wait4. Output on tmpfs. cmp after each process."
+}

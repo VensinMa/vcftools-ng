@@ -1,0 +1,72 @@
+{
+  "utc": "2026-12-26T23:55:35.554005+00:00",
+  "runner": "e33535aead0d8a12aa51bb8b99ef3455f20f19e01f07c239ae8f6d2cc5b9efa7",
+  "workload": {
+    "input": "5da4ca77065951a8bc5bdb2f5ffea96baa2addd1064b0b7be42bd32c721d6156",
+    "index": "3201d49da118861bdef97ee731a21dea248c793cd80e707fdd392f04b3c20ff9",
+    "size": 1247245616,
+    "sha256": "90abef39e6cd78552197a15fe4d8fe076c8b1c8d2b7abbca0e04ef7d851be91c",
+    "options": [
+      "--min-alleles",
+      "2",
+      "--max-alleles",
+      "2",
+      "--minGQ",
+      "10",
+      "--minQ",
+      "30",
+      "--min-meanDP",
+      "7",
+      "--max-missing",
+      "0.9",
+      "--maf",
+      "0.1",
+      "--recode-vcf",
+      "--recode-INFO-all",
+      "--no-log-file"
+    ],
+    "order": [
+      "auto",
+      "1",
+      "2",
+      "3",
+      "4",
+      "5",
+      "6",
+      "7",
+      "8",
+      "9",
+      "10",
+      "11",
+      "12",
+      "13",
+      "14",
+      "15",
+      "16",
+      "24",
+      "32",
+      "48",
+      "64",
+      "96",
+      "128",
+      "192"
+    ],
+    "runner": "4373dc9bc3d3c5719e687598250da3b116250e6a05c0f12e13d296579544c1f7",
+    "measure": "2f0007b92c81389c4fd1ee0de50c789190ca8295abfbde03486a4d7364cc5570",
+    "helpers": "91be87495951295911781fa19f81283bf8898ff728e180c145143cbf51676346"
+  },
+  "before": "fdfa2b715a5bc922326ced357d9ff4247bd31a46c513fa6ba0bff1bac329c36f",
+  "after": "fb83380f3437a119ebf0cd6c00bdab05edef378c7b387ab61b7a712d1ba1b621",
+  "control": {
+    "launcher": "ee206a2040a1a4531b7aed386da992056fb9adbc982324c227b69b2a9fa35dca",
+    "binary": "daa64046a4b267e500c30c5e7ca334ee943e6b60a9d9888d2e2e393c77f8c143",
+    "helper": "b3c540dc25a29f7c5e8ee4eb0cf95a676ede7dbbf96a97b74560130a9471bfbf"
+  },
+  "candidate": {
+    "launcher": "ee206a2040a1a4531b7aed386da992056fb9adbc982324c227b69b2a9fa35dca",
+    "binary": "7840ab6b87beb10c2a71752ba3e0becac7e52eafa644ae1dc5589e8bc1e54e30",
+    "helper": "b3c540dc25a29f7c5e8ee4eb0cf95a676ede7dbbf96a97b74560130a9471bfbf"
+  },
+  "rounds": 5,
+  "timing": "Process launch to wait4, tmpfs output. cmp after each run. Reference hashes before and after."
+}

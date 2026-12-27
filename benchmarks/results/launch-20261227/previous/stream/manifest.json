@@ -1,0 +1,304 @@
+{
+  "utc": "2026-12-26T18:26:22.999496+00:00",
+  "suite": "stream",
+  "plan": {
+    "indexed-1": {
+      "inputs": [
+        "bcf"
+      ],
+      "requests": [
+        1
+      ],
+      "spacing_ms": 0
+    },
+    "indexed-2": {
+      "inputs": [
+        "bcf"
+      ],
+      "requests": [
+        2
+      ],
+      "spacing_ms": 0
+    },
+    "indexed-3": {
+      "inputs": [
+        "bcf"
+      ],
+      "requests": [
+        3
+      ],
+      "spacing_ms": 0
+    },
+    "indexed-4": {
+      "inputs": [
+        "bcf"
+      ],
+      "requests": [
+        4
+      ],
+      "spacing_ms": 0
+    },
+    "indexed-8": {
+      "inputs": [
+        "bcf"
+      ],
+      "requests": [
+        8
+      ],
+      "spacing_ms": 0
+    },
+    "indexed-16": {
+      "inputs": [
+        "bcf"
+      ],
+      "requests": [
+        16
+      ],
+      "spacing_ms": 0
+    },
+    "indexed-32": {
+      "inputs": [
+        "bcf"
+      ],
+      "requests": [
+        32
+      ],
+      "spacing_ms": 0
+    },
+    "indexed-48": {
+      "inputs": [
+        "bcf"
+      ],
+      "requests": [
+        48
+      ],
+      "spacing_ms": 0
+    },
+    "indexed-64": {
+      "inputs": [
+        "bcf"
+      ],
+      "requests": [
+        64
+      ],
+      "spacing_ms": 0
+    },
+    "indexed-96": {
+      "inputs": [
+        "bcf"
+      ],
+      "requests": [
+        96
+      ],
+      "spacing_ms": 0
+    },
+    "indexed-128": {
+      "inputs": [
+        "bcf"
+      ],
+      "requests": [
+        128
+      ],
+      "spacing_ms": 0
+    },
+    "indexed-192": {
+      "inputs": [
+        "bcf"
+      ],
+      "requests": [
+        192
+      ],
+      "spacing_ms": 0
+    },
+    "indexed-auto": {
+      "inputs": [
+        "bcf"
+      ],
+      "requests": [
+        0
+      ],
+      "spacing_ms": 0
+    },
+    "stream-1": {
+      "inputs": [
+        "bcf"
+      ],
+      "requests": [
+        1
+      ],
+      "spacing_ms": 0
+    },
+    "stream-2": {
+      "inputs": [
+        "bcf"
+      ],
+      "requests": [
+        2
+      ],
+      "spacing_ms": 0
+    },
+    "stream-3": {
+      "inputs": [
+        "bcf"
+      ],
+      "requests": [
+        3
+      ],
+      "spacing_ms": 0
+    },
+    "stream-4": {
+      "inputs": [
+        "bcf"
+      ],
+      "requests": [
+        4
+      ],
+      "spacing_ms": 0
+    },
+    "stream-5": {
+      "inputs": [
+        "bcf"
+      ],
+      "requests": [
+        5
+      ],
+      "spacing_ms": 0
+    },
+    "stream-6": {
+      "inputs": [
+        "bcf"
+      ],
+      "requests": [
+        6
+      ],
+      "spacing_ms": 0
+    },
+    "stream-7": {
+      "inputs": [
+        "bcf"
+      ],
+      "requests": [
+        7
+      ],
+      "spacing_ms": 0
+    },
+    "stream-8": {
+      "inputs": [
+        "bcf"
+      ],
+      "requests": [
+        8
+      ],
+      "spacing_ms": 0
+    },
+    "stream-12": {
+      "inputs": [
+        "bcf"
+      ],
+      "requests": [
+        12
+      ],
+      "spacing_ms": 0
+    },
+    "stream-16": {
+      "inputs": [
+        "bcf"
+      ],
+      "requests": [
+        16
+      ],
+      "spacing_ms": 0
+    },
+    "stream-20": {
+      "inputs": [
+        "bcf"
+      ],
+      "requests": [
+        20
+      ],
+      "spacing_ms": 0
+    },
+    "stream-32": {
+      "inputs": [
+        "bcf"
+      ],
+      "requests": [
+        32
+      ],
+      "spacing_ms": 0
+    },
+    "stream-64": {
+      "inputs": [
+        "bcf"
+      ],
+      "requests": [
+        64
+      ],
+      "spacing_ms": 0
+    },
+    "stream-96": {
+      "inputs": [
+        "bcf"
+      ],
+      "requests": [
+        96
+      ],
+      "spacing_ms": 0
+    },
+    "stream-128": {
+      "inputs": [
+        "bcf"
+      ],
+      "requests": [
+        128
+      ],
+      "spacing_ms": 0
+    },
+    "stream-192": {
+      "inputs": [
+        "bcf"
+      ],
+      "requests": [
+        192
+      ],
+      "spacing_ms": 0
+    },
+    "stream-auto": {
+      "inputs": [
+        "bcf"
+      ],
+      "requests": [
+        0
+      ],
+      "spacing_ms": 0
+    }
+  },
+  "options": [
+    "--freq",
+    "--counts",
+    "--site-depth",
+    "--site-mean-depth",
+    "--missing-site"
+  ],
+  "rounds": 5,
+  "runner": "cd4fa227d5b721571658e362553787bfb68d566c27058b81a1f4cc448f0fc8db",
+  "dispatch": "9a302b822b72fbcf8cab228f7cba6c8a1568143d8374fff8dd07e55e6ddcfcab",
+  "binaries": {
+    "control": "aef302cb5088d25fb873c50d314a2b938d56ed5bd9006947fbba84cd387fa2ff",
+    "candidate": "8d019318103c9f6d7ff0aeb4eae71a61400da3f558092483686fa256adb30e0b"
+  },
+  "expected": {
+    "bcf": {
+      "frq": "3cadca9ea67699fe861e77055a46c489f7b42c6188c3f1337f10076d665771e1",
+      "frq.count": "d570b1be69cfded0946c95fa2375230c9859c5be3f2d1b55a7d6e520ce294815",
+      "ldepth": "3187bf857ab5ce551fd5bbe39fd4a19d1c43a03136e029cc65dffa83a3a30c64",
+      "ldepth.mean": "9d3c24c3e0187938b92ee3439f018fafb1f0e5c6422470d3285df069c09617be",
+      "lmiss": "463f913106100fd17028bd83a0366fee19d4af95653d20d7126e61f86553f454"
+    }
+  },
+  "inputs": {
+    "bcf": "5da4ca77065951a8bc5bdb2f5ffea96baa2addd1064b0b7be42bd32c721d6156",
+    "bcf-index": "3201d49da118861bdef97ee731a21dea248c793cd80e707fdd392f04b3c20ff9"
+  },
+  "timing": "First launch through last wait4 including offsets. Hashes outside timing. stream-* uses a byte-identical BCF without a sidecar. indexed-* has an existing CSI. No backend, placement or scheduling overrides. Zero means no thread option."
+}

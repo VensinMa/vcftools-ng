@@ -6,10 +6,38 @@ Experimental high-performance, output-compatible successor to VCFtools 0.1.17.
 
 **Latest release:** [v0.14.3 — Strict CPU Budget Recovery](https://github.com/VensinMa/vcftools-ng/releases/tag/v0.14.3)
 
-**Development build `1.0.0-dev` is unreleased.** See the
-[roadmap](docs/roadmap-v1.0.0.zh-CN.md) and
-[default vs. explicit thread benchmarks](benchmarks/results/v1-20261226/README.zh-CN.md)
-(both in Chinese).
+**The v1.0.0 candidate** adds automatic CPU sharing across commands and
+faster sequential BCF statistics. Omit `--threads` for automatic selection
+or set `--threads N` for a process-tree limit. See the
+[technical record](docs/versions/v1.0.0.md) and
+[server measurements](benchmarks/results/launch-20261227/README.zh-CN.md) (Chinese).
+
+## Full-data validation
+
+All **48** workload and CPU budget combinations produced byte-identical
+output against VCFtools 0.1.17 on the same dual AMD EPYC 7A23 server.
+The run read 11,230,392 records for 412 samples and retained 5,425,725 after
+seven filters. Outputs were uncompressed VCF including all INFO fields.
+Each check included byte comparison and SHA-256. Timing includes writes
+to tmpfs and building a CSI when required. It excludes verification and
+durable storage. The unindexed and TBI cases share the same Original file.
+
+Each full-data result is a single measurement from the first complete pass. Follow-up repeats are pending.
+
+| Input | Original s | Default s | Speedup | Best explicit | Explicit s | Default gap | CPU | RSS MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| BGZF + TBI | 3585.93 | 28.38 | 126.35× | 32 | 28.89 | -1.7% | 1451% | 937 |
+| BGZF without a sidecar | 3585.93 | 141.43 | 25.36× | 16 | 132.89 | +6.4% | 478% | 939 |
+| Plain VCF | 3305.91 | 33.68 | 98.15× | 32 | 33.15 | +1.6% | 738% | 864 |
+| BCF | 3221.87 | 34.43 | 93.59× | 64 | 33.59 | +2.5% | 1692% | 124 |
+
+The default omits `--threads`. The fastest explicit setting is selected
+from 1, 2, 4, 8, 16, 32, 48, 64, 96, 128, and 192. The gap is the relative
+change in elapsed time against that setting. CPU and peak RSS refer to
+the default run. A CPU value of 100% represents one logical CPU.
+Follow-up repeats will be recorded in the [server report on master](https://github.com/VensinMa/vcftools-ng/blob/master/benchmarks/results/launch-20261227/README.zh-CN.md).
+
+> **Validation limit.** The historical 205-sample GATK input and its two reference files were unavailable. That test was **not rerun**. The results below use the available 412-sample data.
 
 > **[Development performance baseline](docs/server-baseline.zh-CN.md)** (in Chinese)
 >
@@ -81,8 +109,51 @@ order-preserving pipeline. Plain VCF streams at 1–2 threads and uses aligned
 byte ranges at 3+ threads. Full-file BGZF recode streams at one thread, then
 reuses or builds an index at 2+ threads. Full-file BCF recode streams even
 when CSI exists; selective BGZF/BCF queries still reuse or build an index.
-Persistent
-compute workers and the ordered committer overlap work on up to three batches.
+The indexed text path uses index counts to estimate the amount of plain VCF
+output. When available, the estimated record count and the number of samples
+give a target of 262,144 genotype cells per window, with the row estimate
+clamped to 256–8,192. The shard target also accounts for the thread count
+and the number of contigs. When the size estimate adds windows, their
+first allocation reserves up to 4 MiB. Otherwise each string grows on demand. The estimates do not determine which rows
+are read. Each contig retains an open final interval.
+
+With the automatic input backend and no explicit thread setting, eligible
+whole-file VCF scans can use 32 physical cores on one NUMA node if the
+initial allocation spans multiple nodes and a single node can fit them.
+This choice applies to plain VCF output and plain VCF counts eligible for
+memory mapping at up to 8 GiB. It excludes selected sites, subsets of
+samples and compressed output. This policy leaves large-file counts on
+the existing read path. The log distinguishes `Effective threads` from
+`Text CPUs on one NUMA node` and `Input threads`.
+
+The general pipeline overlaps up to three batches. For a compressed BCF
+stream with genotype filters and only plain VCF output, one CPU processes
+records serially. With two or three CPUs the caller reads one batch, shares
+filtering and formatting with the other workers and commits in order.
+A batch of up to 16 records runs on the caller. At four to seven CPUs the
+reader decompresses directly, leaving more workers for filtering. The
+parallel decompression pool starts at eight CPUs. This workload reaches
+its stage limit at 24 CPUs, including the reader, caller, five decompressors,
+an HTSlib coordinator and 16 compute workers. A larger requested CPU
+allowance remains visible in the log. On Linux, before HTSlib starts its
+workers, a stream whose CPU mask spans multiple NUMA nodes can release
+surplus CPUs and use 24 distinct physical cores on one node. The change is
+limited to its existing allocation. An external placement policy, missing
+topology, unavailable coordination or insufficient local cores leave the
+startup allocation in effect. The process logs the narrower mask separately
+from the startup budget. No memory policy is applied.
+
+BCF-to-VCF conversion copies unchanged spans of formatted text in order.
+The compatibility rules for generic string padding and missing alleles
+still apply in that order. This avoids repeatedly shifting the same bytes
+on wide records.
+
+For eligible biallelic diploid site statistics with GT and DP first,
+one or two decimal digits before a colon take the short depth parser.
+All other depth tokens go through the strict parser. Checked integer
+sums and sums of squares provide both full-width and low-32-bit results.
+A sum of at most 2^22 nonnegative signed 32-bit depths is exact in
+binary64. Larger cohorts use the original scalar accumulation order.
 For eligible site-local work, an adaptive fused path avoids `bcf1_t`
 construction. It covers `--freq`, `--freq2`, `--counts`, `--missing-site`,
 `--site-depth`, `--site-mean-depth`, and `--site-quality`; v0.13.0 also
@@ -184,8 +255,19 @@ allowance is rounded up to the next CPU. Explicit requests can exceed 128.
 The main process, compression workers and automatic bcftools children share
 the ceiling. Workers waiting on I/O may overlap.
 
-Without `--threads`, v0.14.3 caps automatic selection at 128. The unreleased
-`1.0.0-dev` build normally keeps that cap and prefers physical cores on Linux.
+For sequential BCF site statistics, budgets of one to seven CPUs fuse
+calculation and formatting. Regular files can prefetch one batch at two,
+five, six or seven CPUs. From eight CPUs the parallel computation pipeline
+uses at most 20 CPUs for this sequential input stage. The process budget
+and indexed reader policy stay intact. If the scheduler has reserved CPUs
+on several NUMA nodes for a regular file, it can release surplus reservations
+and use 20 distinct cores on one node before starting the parallel workers.
+It stays within the inherited CPU mask. The log reports `compute fused` when
+the caller or reader performs the calculation. Complex genotypes and
+stateful operations retain the general processing path.
+
+Without `--threads`, the v1.0.0 candidate prefers physical cores on Linux
+and normally caps the budget at 128 logical CPUs.
 At startup it coordinates independent commands with the same effective UID,
 inherited CPU mask and available budget before `-t`. This includes commands
 from different shells. No launcher or memory binding is involved.
@@ -215,9 +297,15 @@ from different shells. No launcher or memory binding is involved.
   can use cache groups. When an eligible default indexed scan has at least
   32 CPUs and the remaining physical cores already span nodes, it fills out
   the allocation with equally available SMT siblings on the least represented
-  of those nodes first. For example, a lone 88-thread job on two 48-core
-  sockets can get 44 cores on each. A default job joining later can use four
-  free cores plus 20 idle SMT siblings per socket.
+  of those nodes first. When a manual request spans at least two thirds
+  but less than the full physical capacity, a default indexed scan starting
+  alongside it or later can match its width. An elastic scan that started
+  on its own can also narrow its reader allocation when the explicit job
+  joins, then restore it after that job exits. This applies to two equal
+  nodes with at least 64 physical cores in total and a full SMT2 allocation.
+  On two 48-core nodes a manual 88-thread job can get 44 cores per node.
+  A default scan can then use four free cores and 40 idle siblings per node.
+  The processes share physical cores while using distinct logical CPUs.
 - Otherwise a default job joining existing peers uses the common process
   mask. Explicit requests spanning nodes can still use cache groups until
   the sum of explicit budgets fills the physical allocation. Only default jobs park
@@ -226,10 +314,11 @@ from different shells. No launcher or memory binding is involved.
   return to their original groups when the full reservation is restored.
   Late arrivals can keep room to grow within the initial CPU allocation.
   Output order and the memory policy stay unchanged.
-- To detect commands starting together, default jobs check membership about
-  3 ms into allocation, including the topology lookup. With peers present,
-  a job checks again at 5 ms intervals until the count stabilizes or it has
-  checked three more times. Explicit jobs skip this delay. Both modes use a
+- Default jobs allow about 3 ms from the start of allocation to discover
+  simultaneous commands. With peers they poll about every 0.5 ms, allowing
+  4.5 ms after a new arrival, up to an 18 ms deadline. A simultaneous group
+  of default jobs can stop waiting once a peer has reserved its CPUs.
+  Manual jobs skip this delay. Both modes use a
   12 ms retry deadline for the startup placement lock. Long indexed scans
   check reader limits at output boundaries at least 4 ms apart. These are
   retry intervals. Scheduling can add latency, particularly for short scans.

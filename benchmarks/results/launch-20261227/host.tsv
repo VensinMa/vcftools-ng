@@ -1,0 +1,22 @@
+key	value
+distro	Ubuntu 26.04.1 LTS
+kernel	7.0.0-56-generic
+machine	x86_64
+model	AMD EPYC 7A23 48-Core Processor
+sockets	2
+cores_per_socket	48
+threads_per_core	2
+cpu_mask	0-191
+nodes	0-47,96-143 / 48-95,144-191
+boost	1
+governor	performance x 192
+memtotal_kib	259447052
+input_fs	ext4
+scratch_fs	tmpfs
+compiler	c++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0
+cmake	cmake version 4.2.3
+native	Release / -O3 -DNDEBUG / IPO
+native_htslib	1.24
+vcftools	VCFtools (0.1.17)
+bcftools	bcftools 1.25
+portable	manylinux2014 x86_64 / HTSlib 1.24 / bcftools 1.24 / libdeflate 1.25 / reference BLAS and LAPACK 3.12.0

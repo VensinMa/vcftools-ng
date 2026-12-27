@@ -1,7 +1,61 @@
 # Server development performance
 
+## v1.0.0 qualification
+
+- [Run report](results/launch-20261227/README.zh-CN.md) and
+  [offline verifier](results/launch-20261227/verify.py).
+- [run-launch-upgrade.py](run-launch-upgrade.py) checks the installed v0.14.3
+  wrapper, its underlying executable and the v1 portable launcher in all
+  six execution orders. The old launcher activates its Conda environment.
+- [run-launch-text.py](run-launch-text.py) interleaves two portable builds
+  for plain VCF counts and recoding from plain and indexed VCF. It checks
+  the thread and shard counts and compares 216 outputs with VCFtools
+  references on 230k and 2.3M records. [check-launch-text.py](check-launch-text.py)
+  observes CPU masks under automatic and manual allocations, including
+  restricted masks. [run-launch-text-repeat.py](run-launch-text-repeat.py)
+  compares the same two archives in 31 pairs for each of four budgets,
+  to investigate a possible high-thread regression separately. The
+  `text-prefit` and `text-repeat-prefit` tables preserve all 464 observations
+  from an intermediate allocator. Their timings stay separate from the
+  final build.
+- [run-launch.py](run-launch.py) interleaves the preceding EPYC development
+  binary and the candidate for BCF streaming, simultaneous jobs and
+  staggered jobs. Every process produces five checked outputs.
+  The separate `--suite confirm` compares the last pre-revision build
+  with the candidate for 31 rounds. It records startup and post-scheduler
+  CPU masks for wide unindexed BCF scans.
+- [run-launch-boundary.py](run-launch-boundary.py) retests short job
+  regressions using the same baseline as the main grid. It pairs 88–96
+  explicit threads with a default scan and repeats the 48-thread and
+  default BGZF pairs. Its 230k and 2.3M observations stay separate.
+- [check-launch-recovery.py](check-launch-recovery.py) tests a later explicit
+  job at 64, 80 and 88 threads in addition to the earlier cases. It observes
+  live CPU masks, kills the controlled peer at a sample FIFO and checks
+  recovery and scientific output.
+- [run-launch-recode.py](run-launch-recode.py) compares the two native
+  BCF formatting paths on the same 230k input at default and explicit budgets.
+  [check-launch-formats.py](check-launch-formats.py) covers fixed-width
+  strings and missing GTs against the prior build.
+  [check-launch-subsets.py](check-launch-subsets.py) generates independent
+  VCFtools 0.1.17 outputs for four sample selections on the real BCF.
+- [run-launch-numa.py](run-launch-numa.py) compares portable builds before
+  and after localizing BCF workers. It includes the four sample selections
+  above and all 412 samples. [check-launch-locality.py](check-launch-locality.py)
+  observes actual worker masks and staggered jobs outside the timed runs.
+  Its `--counts` mode repeats the placement checks using a private
+  unindexed copy for sequential site statistics.
+- [check-launch-differential.py](check-launch-differential.py) records the
+  direct and cross-thread comparisons of the cumulative real-data test.
+  [plot-launch.py](plot-launch.py) builds the offline report from TSV files.
+- [run-release-v1.py](run-release-v1.py) records a separate same-server
+  VCFtools 0.1.17 baseline for each input format, then runs four scenarios
+  with eleven explicit budgets and an omitted thread count. See the
+  [release workflow](../docs/release-workflow.md) for repeat rules.
+
+## Previous EPYC measurements
+
 [Indexed statistics and automatic multi-process scheduling](results/dispatch-20261226/README.zh-CN.md)
-cover the current 1.0.0 development build. [Open the offline report](results/dispatch-20261226/report.html).
+cover the preceding 1.0.0 development build. [Open the offline report](results/dispatch-20261226/report.html).
 The reading comparison starts with the previous development build. The scheduling
 comparison starts with both reading changes already applied. Run
 `python3 -B benchmarks/results/dispatch-20261226/verify.py` to check the evidence offline.

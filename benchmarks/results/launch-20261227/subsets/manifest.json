@@ -1,0 +1,30 @@
+{
+  "package": {
+    "launcher": "ee206a2040a1a4531b7aed386da992056fb9adbc982324c227b69b2a9fa35dca",
+    "binary": "7840ab6b87beb10c2a71752ba3e0becac7e52eafa644ae1dc5589e8bc1e54e30",
+    "helper": "b3c540dc25a29f7c5e8ee4eb0cf95a676ede7dbbf96a97b74560130a9471bfbf"
+  },
+  "locks": {
+    "bcf": "5da4ca77065951a8bc5bdb2f5ffea96baa2addd1064b0b7be42bd32c721d6156",
+    "index": "3201d49da118861bdef97ee731a21dea248c793cd80e707fdd392f04b3c20ff9",
+    "vcftools": "8950bcdc1900e6c86df93c39502d46752ec5bdaa01426b86f56cbe94c14fae15",
+    "bcftools": "0e2b5799f00f63faac417147756792a035e54f1542bb3d28f0d6f2f8ad23b48c",
+    "flags": [
+      "--min-alleles",
+      "2",
+      "--max-alleles",
+      "2",
+      "--minGQ",
+      "10",
+      "--minQ",
+      "30",
+      "--min-meanDP",
+      "7",
+      "--max-missing",
+      "0.9",
+      "--maf",
+      "0.1"
+    ],
+    "runner": "d31ddcd25bdda38947830bc5f520b6844681f54fbb556a100a1e27201e09d97b"
+  }
+}

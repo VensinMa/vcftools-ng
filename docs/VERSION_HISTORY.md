@@ -36,6 +36,18 @@ benchmark; workloads differ between rows. Consult the per-version page before
 comparing versions directly. v0.9.0 also reran the six-output sample workload
 at 3.11/3.13 seconds for 8/16 threads.
 
+## v1.0.0 candidate
+
+The [technical record](versions/v1.0.0.md) covers default multi-process
+allocation, explicit CPU limits, indexed and streaming statistics, filtered
+BCF conversion and portable PCA. [Server measurements](../benchmarks/results/launch-20261227/README.zh-CN.md)
+are kept separate from the earlier workstation series. See the
+[release notes](releases/v1.0.0.md) for validation scope.
+
+All 48 full-data EPYC combinations were byte-checked with VCFtools 0.1.17.
+Each full-data result is a single measurement from the first complete pass. Follow-up repeats are pending.
+**Validation limit.** The historical 205-sample GATK input and its two reference files were unavailable. That test was **not rerun**. The results below use the available 412-sample data.
+
 ## Cumulative supported surface in v0.14.3
 
 - Inputs: VCF, BGZF VCF, BCF.

@@ -1,0 +1,26 @@
+test	build	result	scope
+Release	native	PASS	28 CTest cases
+ASan-UBSan	sanitize	PASS	27 CTest cases
+clean-Release	native	PASS	28 CTest cases
+install_shared	source	PASS	script checks
+server_baseline	source	PASS	script checks
+concurrent_runs	source	PASS	script checks
+recover_gatk	source	PASS	synthetic recovery test only
+legacy_recovery	source	PASS	script checks
+v1_release	source	PASS	script checks
+ShellCheck	source	PASS	script checks
+historical baseline and dispatch proof	source	PASS	script checks
+storage	Ubuntu-24.04-HTSlib-1.19	PASS	mock rotational volume with and without writable shared memory
+input_backends	portable	PASS	input and thread policy
+adaptive_counts	portable	PASS	input and thread policy
+adaptive_index_policy	portable	PASS	input and thread policy
+auto_cpu	portable	PASS	input and thread policy
+bcf_stream_recode	portable	PASS	input and thread policy
+CentOS-7	portable	PASS	clean userspace, dependencies, data smoke, automatic CSI and CPU assignment
+Ubuntu-20.04	portable	PASS	clean userspace, dependencies, data smoke, automatic CSI and CPU assignment
+switch	portable	PASS	isolated install, rollback and rejection of unexpected executable or archive
+release-smoke	portable	PASS	230k driver, checksum and resume
+fast_genotypes	native	PASS	leading depth, numeric wrap, overflow, malformed data
+indexed_recode	native	PASS	wide TBI/CSI, duplicate positions, all-filtered chunks
+fast_genotypes	portable	PASS	leading depth, numeric wrap, overflow, malformed data
+indexed_recode	portable	PASS	wide TBI/CSI, duplicate positions, all-filtered chunks

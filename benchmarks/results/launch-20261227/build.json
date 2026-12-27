@@ -1,0 +1,18 @@
+{
+  "version": "1.0.0",
+  "commit": "68e3caaece8593229ab31e0f6cdea3035ead0ac8",
+  "tree": "909af1833aaa52254501f947f142a1269b9c25b3",
+  "native": "d005fec256d8435dad84edd01dcdc5df5716ca1a277327dd4a06d8fa577dc6e9",
+  "archive": "fb83380f3437a119ebf0cd6c00bdab05edef378c7b387ab61b7a712d1ba1b621",
+  "package": {
+    "launcher": "ee206a2040a1a4531b7aed386da992056fb9adbc982324c227b69b2a9fa35dca",
+    "binary": "7840ab6b87beb10c2a71752ba3e0becac7e52eafa644ae1dc5589e8bc1e54e30",
+    "helper": "b3c540dc25a29f7c5e8ee4eb0cf95a676ede7dbbf96a97b74560130a9471bfbf"
+  },
+  "studies": {
+    "burst": 21,
+    "mixed": 9,
+    "stream": 5
+  },
+  "prior": "8d019318103c9f6d7ff0aeb4eae71a61400da3f558092483686fa256adb30e0b"
+}

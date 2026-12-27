@@ -1,0 +1,85 @@
+{
+  "utc": "2026-12-27T01:00:18.031479+00:00",
+  "locks": {
+    "shared": "d0bd5f6a88ccdf760a3684eeb7d5a4d8c4fb094aaa1b08c37c6c4324a0519e4e",
+    "direct": "6ff395ec9d173fbc389c4cd3bb0ea529a1a919d63849f1a0d27f1ed8c78bd7f5",
+    "archive": "fb83380f3437a119ebf0cd6c00bdab05edef378c7b387ab61b7a712d1ba1b621",
+    "runner": "c6edee75711b86832c2da4412a544cff0bf3e57abf523db59341e0067a165923",
+    "measure": "2f0007b92c81389c4fd1ee0de50c789190ca8295abfbde03486a4d7364cc5570",
+    "inputs": {
+      "subset.bcf": "5da4ca77065951a8bc5bdb2f5ffea96baa2addd1064b0b7be42bd32c721d6156",
+      "subset.bcf.csi": "3201d49da118861bdef97ee731a21dea248c793cd80e707fdd392f04b3c20ff9",
+      "subset.vcf": "729345211e2e5455a069a73dc1f8100f91b5dfcba81c0ca2dc3e9cf4303d420e",
+      "subset.vcf.gz": "8d41b969834107334dcea4db2137e47de73707f40c81cf7e51258a80499480e7",
+      "subset.vcf.gz.tbi": "81d938eac0540044ef02e585fa6d89366b267adf25069fb0bee705cf8ee86644"
+    },
+    "references": {
+      "gzvcf-counts": [
+        6895988,
+        "d570b1be69cfded0946c95fa2375230c9859c5be3f2d1b55a7d6e520ce294815",
+        230000
+      ],
+      "gzvcf-recode": [
+        1295742307,
+        "2448531f4080218635c1994fe769945bc765a4fa11cd72670f4794b98f7a2991",
+        118305
+      ],
+      "bcf-counts": [
+        6895988,
+        "d570b1be69cfded0946c95fa2375230c9859c5be3f2d1b55a7d6e520ce294815",
+        230000
+      ],
+      "bcf-recode": [
+        1247245616,
+        "90abef39e6cd78552197a15fe4d8fe076c8b1c8d2b7abbca0e04ef7d851be91c",
+        118305
+      ],
+      "vcf-counts": [
+        6895988,
+        "d570b1be69cfded0946c95fa2375230c9859c5be3f2d1b55a7d6e520ce294815",
+        230000
+      ],
+      "vcf-recode": [
+        1295742307,
+        "2448531f4080218635c1994fe769945bc765a4fa11cd72670f4794b98f7a2991",
+        118305
+      ]
+    },
+    "commands": {
+      "counts": [
+        "--counts"
+      ],
+      "recode": [
+        "--min-alleles",
+        "2",
+        "--max-alleles",
+        "2",
+        "--minGQ",
+        "10",
+        "--minQ",
+        "30",
+        "--min-meanDP",
+        "7",
+        "--max-missing",
+        "0.9",
+        "--maf",
+        "0.1",
+        "--recode-vcf",
+        "--recode-INFO-all"
+      ]
+    },
+    "threads": [
+      "auto",
+      "32",
+      "96",
+      "128"
+    ],
+    "path": "/usr/local/bin:/usr/bin:/bin"
+  },
+  "package": {
+    "launcher": "ee206a2040a1a4531b7aed386da992056fb9adbc982324c227b69b2a9fa35dca",
+    "binary": "7840ab6b87beb10c2a71752ba3e0becac7e52eafa644ae1dc5589e8bc1e54e30",
+    "helper": "b3c540dc25a29f7c5e8ee4eb0cf95a676ede7dbbf96a97b74560130a9471bfbf"
+  },
+  "timing": "Process launch through wait4, including any wrapper, output on tmpfs. cmp after every job."
+}

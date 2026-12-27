@@ -4,7 +4,24 @@
 
 [冻结基线与版本路线](../benchmarks/results/server-20261226/README.zh-CN.md) · [交互曲线](../benchmarks/results/server-20261226/report.html) · [三轮汇总](../benchmarks/results/server-20261226/summary.tsv) · [逐次数据](../benchmarks/results/server-20261226/runs.tsv) · [环境和参数](../benchmarks/results/server-20261226/baseline.json)
 
-## 当前开发版与复测入口
+## v1.0.0 候选版
+
+[本轮说明](../benchmarks/results/launch-20261227/README.zh-CN.md) ·
+[技术记录](versions/v1.0.0.md) · [发布流程](release-workflow.md)
+
+本轮以开发版 `aef302cb` 为同机对照，原生候选程序为 `d005fec2`。对照覆盖低线程
+BCF 顺序读取、单命令默认和手动档、2 至 8 个命令同时启动、默认与手动命令
+按不同顺序到达。按一批任务中最后一个进程的退出时间比较，单独记录 CPU 时间。
+BCF 重编码另用原生版 `8d019318` 作对照。单节点放置专项比较便携包
+`fdfa2b71` 与 `fb83380f`，覆盖保留 17、103、206、309 和 412 个样本的情况。
+深度统计和无索引 BCF 的单节点分配另与原生版 `d12b18d0` 交错复测 31 轮。
+文本优化另用 `9c72bee0` 作为便携包对照，比较 23 万和 230 万条数据的计数与重编码。
+正式大数据测试使用从便携包解压出的程序，保留独立的原版输出。
+在仓库根目录运行 `python3 -B benchmarks/results/launch-20261227/verify.py` 复核。
+
+首轮 48 个组合均为单次测量，后续重复暂未计入。 **本次未复测历史 GATK 数据。** 205 样本原始输入及两份参考文件缺失。验收使用现有的 412 样本真实数据。
+
+## 上一轮开发版与复测入口
 
 开发版 `1.0.0-dev`（`aef302cb`）已合入整条染色体 BGZF VCF 统计、BCF 索引分块和多进程自动调度。
 [本轮数据与复测方法](../benchmarks/results/dispatch-20261226/README.zh-CN.md) · [离线交互图](../benchmarks/results/dispatch-20261226/report.html) · [v1.0.0 路线图](roadmap-v1.0.0.zh-CN.md)
