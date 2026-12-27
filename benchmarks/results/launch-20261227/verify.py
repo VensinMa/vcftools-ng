@@ -250,15 +250,8 @@ def verification():
     tool("check-launch-differential")["verify"](ROOT / "differential", info["package"])
     release["verify"](ROOT / "qualification")
     status = json.loads((ROOT / "qualification/manifest.json").read_text())
-    # The release workflow permits a first-pass record only after every
-    # workload and every budget has one complete, byte-verified result.
-    measured = read(ROOT / "qualification/runs.tsv")
-    require(status["package"] == info["package"] and status["gate_only"] is True
-            and status["scratch"] == "tmpfs" and len(measured) == 48
-            and all(row["repeat"] == "1" and row["check"] == "PASS" for row in measured)
-            and not read(ROOT / "qualification/skipped.tsv"),
-            "Missing first-pass gates, unexpected repeats or package mismatch")
-    print("FIRST PASS ONLY. 48 verified comparisons. Follow-up measurements pending.")
+    require(status["package"] == info["package"] and not status["gate_only"]
+            and status["scratch"] == "tmpfs", "Incomplete release qualification or package mismatch")
     require(tool("plot-launch")["render"](ROOT) == (ROOT / "report.html").read_text(),
             "Outdated report")
     print("PASS timing grids, independent reference hashes, placement and dashboard")

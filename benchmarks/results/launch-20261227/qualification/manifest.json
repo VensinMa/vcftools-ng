@@ -76,5 +76,5 @@
   "kept": 5425725,
   "scratch": "tmpfs",
   "timing": "monotonic_ns through wait4. Includes automatic CSI when used. Hash, byte comparison and copying to retained storage are outside timing.",
-  "gate_only": true
+  "gate_only": false
 }

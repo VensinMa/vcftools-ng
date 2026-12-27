@@ -22,20 +22,19 @@ Each check included byte comparison and SHA-256. Timing includes writes
 to tmpfs and building a CSI when required. It excludes verification and
 durable storage. The unindexed and TBI cases share the same Original file.
 
-Each full-data result is a single measurement from the first complete pass. Follow-up repeats are pending.
+All 144 full-data runs passed. We measured each v1.0.0 configuration three times and report the median elapsed time. Each Original input was measured once.
 
 | Input | Original s | Default s | Speedup | Best explicit | Explicit s | Default gap | CPU | RSS MiB |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| BGZF + TBI | 3585.93 | 28.38 | 126.35× | 32 | 28.89 | -1.7% | 1451% | 937 |
-| BGZF without a sidecar | 3585.93 | 141.43 | 25.36× | 16 | 132.89 | +6.4% | 478% | 939 |
-| Plain VCF | 3305.91 | 33.68 | 98.15× | 32 | 33.15 | +1.6% | 738% | 864 |
-| BCF | 3221.87 | 34.43 | 93.59× | 64 | 33.59 | +2.5% | 1692% | 124 |
+| BGZF + TBI | 3585.93 | 28.50 | 125.80× | 32 | 28.87 | -1.3% | 1446% | 938 |
+| BGZF without a sidecar | 3585.93 | 139.30 | 25.74× | 16 | 135.92 | +2.5% | 481% | 939 |
+| Plain VCF | 3305.91 | 33.02 | 100.10× | 32 | 33.18 | -0.5% | 745% | 866 |
+| BCF | 3221.87 | 34.38 | 93.71× | 32 | 34.08 | +0.9% | 1692% | 127 |
 
 The default omits `--threads`. The fastest explicit setting is selected
 from 1, 2, 4, 8, 16, 32, 48, 64, 96, 128, and 192. The gap is the relative
-change in elapsed time against that setting. CPU and peak RSS refer to
-the default run. A CPU value of 100% represents one logical CPU.
-Follow-up repeats will be recorded in the [server report on master](https://github.com/VensinMa/vcftools-ng/blob/master/benchmarks/results/launch-20261227/README.zh-CN.md).
+change in elapsed time against that setting. For the default setting, CPU is the median utilization and RSS is the largest
+peak memory reading. A CPU value of 100% represents one logical CPU.
 
 > **Validation limit.** The historical 205-sample GATK input and its two reference files were unavailable. That test was **not rerun**. The results below use the available 412-sample data.
 

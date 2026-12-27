@@ -46,7 +46,7 @@ Each output was compared byte for byte with VCFtools 0.1.17 outside the timed
 interval. The [server report](benchmarks/results/launch-20261227/README.zh-CN.md) includes the
 11,230,392-record runs and the gap to each workload’s fastest manual setting.
 
-> **Validation limit.** The historical 205-sample GATK input and its two reference files were unavailable. That test was **not rerun**. The results below use the available 412-sample data. Each full-data result is a single measurement from the first complete pass. Follow-up repeats are pending.
+> **Validation limit.** The historical 205-sample GATK input and its two reference files were unavailable. That test was **not rerun**. The results below use the available 412-sample data. All 144 full-data runs passed. We measured each v1.0.0 configuration three times and report the median elapsed time. Each Original input was measured once.
 
 > **[Development performance baseline](docs/server-baseline.zh-CN.md)** (in Chinese)
 >

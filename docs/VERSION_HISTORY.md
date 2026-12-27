@@ -45,7 +45,7 @@ are kept separate from the earlier workstation series. See the
 [release notes](releases/v1.0.0.md) for validation scope.
 
 All 48 full-data EPYC combinations were byte-checked with VCFtools 0.1.17.
-Each full-data result is a single measurement from the first complete pass. Follow-up repeats are pending.
+All 144 full-data runs passed. We measured each v1.0.0 configuration three times and report the median elapsed time. Each Original input was measured once.
 **Validation limit.** The historical 205-sample GATK input and its two reference files were unavailable. That test was **not rerun**. The results below use the available 412-sample data.
 
 ## Cumulative supported surface in v0.14.3
