@@ -18,7 +18,7 @@ record was discarded when it was shortened.
 
 ## Releases / 发布记录
 
-- [v1.0.0 candidate](versions/v1.0.0.md) · [Release notes](releases/v1.0.0.md) ·
+- [v1.0.0](versions/v1.0.0.md) · [Release notes](releases/v1.0.0.md) ·
   [EPYC performance, repeat policy and exactness checks](../benchmarks/results/launch-20261227/README.zh-CN.md)
 
 - [Release history / 发布历史](VERSION_HISTORY.md)

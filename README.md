@@ -5,9 +5,9 @@
 A high-performance, output-compatible successor to VCFtools 0.1.17 for common
 VCF filtering, statistics, population analyses, and recoding workloads.
 
-**Published download:** [v0.14.3 — Strict CPU Budget Recovery](https://github.com/VensinMa/vcftools-ng/releases/tag/v0.14.3)
+**Recommended release:** [v1.0.0 — Automatic CPU Sharing](https://github.com/VensinMa/vcftools-ng/releases/tag/v1.0.0)
 
-**The v1.0.0 candidate** adds automatic CPU sharing across commands and
+**v1.0.0** adds automatic CPU sharing across commands and
 improves BCF statistics and filtered conversion to plain VCF. Indexed
 VCF reads now size output windows using record and sample counts. Omit `--threads`
 for automatic selection or set `--threads N` for a process-tree limit. See the
@@ -106,11 +106,11 @@ The portable Linux x86_64 archive runs after extraction. It targets glibc
 `libexec`.
 
 ```bash
-curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v0.14.3/vcftools-ng-v0.14.3-linux-x86_64.tar.gz
-curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v0.14.3/vcftools-ng-v0.14.3-linux-x86_64.tar.gz.sha256
-sha256sum -c vcftools-ng-v0.14.3-linux-x86_64.tar.gz.sha256
-tar -xzf vcftools-ng-v0.14.3-linux-x86_64.tar.gz
-./vcftools-ng-v0.14.3-linux-x86_64/bin/vcftools-ng --help
+curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v1.0.0/vcftools-ng-v1.0.0-linux-x86_64.tar.gz
+curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v1.0.0/vcftools-ng-v1.0.0-linux-x86_64.tar.gz.sha256
+sha256sum -c vcftools-ng-v1.0.0-linux-x86_64.tar.gz.sha256
+tar -xzf vcftools-ng-v1.0.0-linux-x86_64.tar.gz
+./vcftools-ng-v1.0.0-linux-x86_64/bin/vcftools-ng --help
 ```
 
 No compiler, CMake, Conda environment, system HTSlib, or system bcftools is
@@ -172,7 +172,7 @@ segments. Use one sample ID per line in each population file.
 |---|---|---|
 | `--recode` file output | Deterministic BGZF VCF: `PREFIX.recode.vcf.gz` | Use `--recode-vcf` for uncompressed `PREFIX.recode.vcf` |
 | Input backend/index | Adaptive by format, workload, storage, and effective threads | Advanced diagnostics: `--input-backend stream\|plain\|indexed` |
-| Threads | The v1 candidate prefers physical cores and normally caps automatic selection at 128. | `--threads N` or `-t N` sets a CPU ceiling for the entire process tree |
+| Threads | v1.0.0 prefers physical cores and normally caps automatic selection at 128. | `--threads N` or `-t N` sets a CPU ceiling for the entire process tree |
 | Run log | `PREFIX.log` is written and terminal diagnostics remain enabled | `--log-file FILE` or `--no-log-file` |
 | Multiple outputs | Compatible analyses share one scan | List all required output parameters in one command |
 | Failed output | Scientific files are staged and published transactionally | No override; pre-existing destinations are preserved on failure |

@@ -4,9 +4,9 @@
 
 Experimental high-performance, output-compatible successor to VCFtools 0.1.17.
 
-**Latest release:** [v0.14.3 — Strict CPU Budget Recovery](https://github.com/VensinMa/vcftools-ng/releases/tag/v0.14.3)
+**Latest release:** [v1.0.0 — Automatic CPU Sharing](https://github.com/VensinMa/vcftools-ng/releases/tag/v1.0.0)
 
-**The v1.0.0 candidate** adds automatic CPU sharing across commands and
+**v1.0.0** adds automatic CPU sharing across commands and
 faster sequential BCF statistics. Omit `--threads` for automatic selection
 or set `--threads N` for a process-tree limit. See the
 [technical record](docs/versions/v1.0.0.md) and
@@ -205,19 +205,19 @@ for the fixed development, release-candidate, and full-data evidence policy.
 
 The portable Linux x86_64 archive is ready to run after extraction. `bin`
 contains only `vcftools-ng`; private bcftools support for automatic CSI
-construction is kept under `libexec`. The v0.14.3 archive bundles bcftools
+construction is kept under `libexec`. The v1.0.0 archive bundles bcftools
 1.24, HTSlib 1.24 and the required non-glibc runtime libraries.
 
 ```bash
-curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v0.14.3/vcftools-ng-v0.14.3-linux-x86_64.tar.gz
-curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v0.14.3/vcftools-ng-v0.14.3-linux-x86_64.tar.gz.sha256
-sha256sum -c vcftools-ng-v0.14.3-linux-x86_64.tar.gz.sha256
-tar -xzf vcftools-ng-v0.14.3-linux-x86_64.tar.gz
-./vcftools-ng-v0.14.3-linux-x86_64/bin/vcftools-ng --version
+curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v1.0.0/vcftools-ng-v1.0.0-linux-x86_64.tar.gz
+curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v1.0.0/vcftools-ng-v1.0.0-linux-x86_64.tar.gz.sha256
+sha256sum -c vcftools-ng-v1.0.0-linux-x86_64.tar.gz.sha256
+tar -xzf vcftools-ng-v1.0.0-linux-x86_64.tar.gz
+./vcftools-ng-v1.0.0-linux-x86_64/bin/vcftools-ng --version
 ```
 
 Archive SHA-256:
-`06856558741135d92c2242ec1d08f9714317a99af9ea47c31bdbbc1d32b57560`.
+`fb83380f3437a119ebf0cd6c00bdab05edef378c7b387ab61b7a712d1ba1b621`.
 
 The archive requires Linux x86_64 with glibc 2.17 or newer. It is built on a
 CentOS 7-compatible manylinux2014 baseline and is tested in clean CentOS 7
@@ -244,7 +244,8 @@ the technical archive and do not compete with the current usage guidance.
 | [v0.13.1](docs/releases/v0.13.1.md) | Removed generic-pipeline overhead from common selection and population workloads | Direct positions/sample projection; pi/Tajima/FST reductions; adaptive zero-copy Plain VCF | Historical performance milestone |
 | [v0.14.1](docs/releases/v0.14.1.md) | Unified exact capability decisions and reduced unnecessary decode/post-scan work | Immutable QueryPlan; on-demand FORMAT fields; contiguous LD; sample-major PCA; hardened boundaries | Inherited by v0.14.2 |
 | [v0.14.2](docs/releases/v0.14.2.md) | Recovered portable BGZF/BCF performance and oversized Plain VCF efficiency | libdeflate 1.25; BCF-aware budget; mmap ≤8 GiB, aligned pread above it | Historical performance record |
-| [v0.14.3](docs/releases/v0.14.3.md) | Fixed CPU oversubscription across input and compression pools | Shared Linux process-tree CPU limit | Recommended release |
+| [v0.14.3](docs/releases/v0.14.3.md) | Fixed CPU oversubscription across input and compression pools | Shared Linux process-tree CPU limit | Historical release |
+| [v1.0.0](docs/releases/v1.0.0.md) | Automatic CPU sharing, faster VCF and BCF reads | Full EPYC grid at automatic and explicit budgets | Recommended release |
 
 ### CPU budgets
 
@@ -266,7 +267,7 @@ It stays within the inherited CPU mask. The log reports `compute fused` when
 the caller or reader performs the calculation. Complex genotypes and
 stateful operations retain the general processing path.
 
-Without `--threads`, the v1.0.0 candidate prefers physical cores on Linux
+Without `--threads`, v1.0.0 prefers physical cores on Linux
 and normally caps the budget at 128 logical CPUs.
 At startup it coordinates independent commands with the same effective UID,
 inherited CPU mask and available budget before `-t`. This includes commands

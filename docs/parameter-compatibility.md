@@ -1,6 +1,6 @@
 # Parameter compatibility and optimization status
 
-This document covers the v1.0.0 candidate and preserves earlier compatibility records. VCFtools 0.1.17
+This document covers v1.0.0 and preserves earlier compatibility records. VCFtools 0.1.17
 source and output files are the compatibility oracle.
 
 The terms below are deliberately separate:

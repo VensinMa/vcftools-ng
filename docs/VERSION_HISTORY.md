@@ -36,7 +36,7 @@ benchmark; workloads differ between rows. Consult the per-version page before
 comparing versions directly. v0.9.0 also reran the six-output sample workload
 at 3.11/3.13 seconds for 8/16 threads.
 
-## v1.0.0 candidate
+## v1.0.0
 
 The [technical record](versions/v1.0.0.md) covers default multi-process
 allocation, explicit CPU limits, indexed and streaming statistics, filtered

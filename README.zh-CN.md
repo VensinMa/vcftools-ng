@@ -5,9 +5,9 @@
 vcftools-ng 是面向常用 VCF 过滤、统计、群体遗传分析和格式重编码任务的
 高性能 VCFtools 0.1.17 兼容实现。
 
-**已发布的下载版本** [v0.14.3 — Strict CPU Budget Recovery](https://github.com/VensinMa/vcftools-ng/releases/tag/v0.14.3)
+**推荐版本：** [v1.0.0 — 自动 CPU 调度](https://github.com/VensinMa/vcftools-ng/releases/tag/v1.0.0)
 
-**v1.0.0 候选版** 会自动协调多个进程的 CPU 分配，优化了 BCF 统计和转写普通 VCF 的速度。
+**v1.0.0** 会自动协调多个进程的 CPU 分配，优化了 BCF 统计和转写普通 VCF 的速度。
 带索引的 VCF 重编码会根据记录数和样本数调整分片。普通使用可直接省略
 `--threads`，也可用 `--threads N` 限制整个进程树使用的 CPU 数。
 [服务器实测与验收](benchmarks/results/launch-20261227/README.zh-CN.md) ·
@@ -93,11 +93,11 @@ CentOS 7 和 Ubuntu 20.04 容器中验证。`bin` 中只有 `vcftools-ng`，私�
 工具位于 `libexec`，不会污染用户的 PATH。
 
 ```bash
-curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v0.14.3/vcftools-ng-v0.14.3-linux-x86_64.tar.gz
-curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v0.14.3/vcftools-ng-v0.14.3-linux-x86_64.tar.gz.sha256
-sha256sum -c vcftools-ng-v0.14.3-linux-x86_64.tar.gz.sha256
-tar -xzf vcftools-ng-v0.14.3-linux-x86_64.tar.gz
-./vcftools-ng-v0.14.3-linux-x86_64/bin/vcftools-ng --help
+curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v1.0.0/vcftools-ng-v1.0.0-linux-x86_64.tar.gz
+curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v1.0.0/vcftools-ng-v1.0.0-linux-x86_64.tar.gz.sha256
+sha256sum -c vcftools-ng-v1.0.0-linux-x86_64.tar.gz.sha256
+tar -xzf vcftools-ng-v1.0.0-linux-x86_64.tar.gz
+./vcftools-ng-v1.0.0-linux-x86_64/bin/vcftools-ng --help
 ```
 
 不需要编译器、CMake、Conda 环境、系统 HTSlib 或系统 bcftools。解压后的
@@ -158,7 +158,7 @@ vcftools-ng --gzvcf input.vcf.gz --threads 16 \
 |---|---|---|
 | 文件形式的 `--recode` | 确定性 BGZF VCF：`PREFIX.recode.vcf.gz` | 用 `--recode-vcf` 输出未压缩的 `PREFIX.recode.vcf` |
 | 输入后端/索引 | 根据格式、工作负载、存储和有效线程自适应 | 高级诊断：`--input-backend stream\|plain\|indexed` |
-| 线程数 | 候选版优先使用物理核，自动上限通常为 128 | `--threads N` 或 `-t N` 设置整个进程树的 CPU 上限 |
+| 线程数 | v1.0.0 优先使用物理核，自动上限通常为 128 | `--threads N` 或 `-t N` 设置整个进程树的 CPU 上限 |
 | 运行日志 | 默认写入 `PREFIX.log`，终端信息继续保留 | `--log-file FILE` 或 `--no-log-file` |
 | 多种输出 | 能兼容的分析共享同一次扫描 | 在一条命令中列出全部所需输出参数 |
 | 运行失败 | 科学结果先暂存，全部成功后事务式发布 | 无需设置；失败时保留原有目标文件 |
@@ -208,7 +208,7 @@ BCF 即使已有 CSI，通常仍选择更快的流式路径；限制染色体/�
 ## 推荐设置
 
 - 日常使用保持 `--input-backend auto`。
-- 通常可省略 `--threads`。候选版在 Linux 上优先使用物理核，通常最多 128
+- 通常可省略 `--threads`。v1.0.0 在 Linux 上优先使用物理核，通常最多 128
   个逻辑 CPU。同一用户在相同 CPU 范围和资源限额下独立启动的命令会自动
   协调，优先选用空闲物理核，尽量让每个任务留在一个 NUMA 节点。单任务
   必须跨节点时，程序会根据各节点可用的核数尽量均分。多个命令

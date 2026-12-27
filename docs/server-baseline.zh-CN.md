@@ -4,7 +4,7 @@
 
 [冻结基线与版本路线](../benchmarks/results/server-20261226/README.zh-CN.md) · [交互曲线](../benchmarks/results/server-20261226/report.html) · [三轮汇总](../benchmarks/results/server-20261226/summary.tsv) · [逐次数据](../benchmarks/results/server-20261226/runs.tsv) · [环境和参数](../benchmarks/results/server-20261226/baseline.json)
 
-## v1.0.0 候选版
+## v1.0.0
 
 [本轮说明](../benchmarks/results/launch-20261227/README.zh-CN.md) ·
 [技术记录](versions/v1.0.0.md) · [发布流程](release-workflow.md)

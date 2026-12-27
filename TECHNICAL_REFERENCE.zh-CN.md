@@ -5,9 +5,9 @@
 vcftools-ng 是 VCFtools 0.1.17 的实验性高性能、输出兼容后继实现。
 
 **最新正式版：**
-[v0.14.3 — 恢复严格 CPU 预算](https://github.com/VensinMa/vcftools-ng/releases/tag/v0.14.3)
+[v1.0.0 — 自动 CPU 调度](https://github.com/VensinMa/vcftools-ng/releases/tag/v1.0.0)
 
-**v1.0.0 候选版** 已加入自动多进程调度和 BCF 顺序读取优化。普通使用可直接省略
+**v1.0.0** 已加入自动多进程调度和 BCF 顺序读取优化。普通使用可直接省略
 `--threads`，也可用 `--threads N` 限制整个进程树使用的 CPU 数。
 [服务器实测与验收](benchmarks/results/launch-20261227/README.zh-CN.md) ·
 [版本说明](docs/versions/v1.0.0.md) · [开发路线](docs/roadmap-v1.0.0.zh-CN.md)
@@ -161,19 +161,19 @@ Tajima's D 和 FST 增加单独的锁定矩阵；v0.13.2 另行记录LD、精确
 ## 推荐安装方式
 
 Linux x86_64 便携包解压后即可运行。`bin` 中只放 `vcftools-ng`；用于
-自动构建 CSI 的私有 bcftools 放在 `libexec`。v0.14.3 便携构建同时
+自动构建 CSI 的私有 bcftools 放在 `libexec`。v1.0.0 便携构建同时
 打包 bcftools 1.24、HTSlib 1.24 和所需的非 glibc 运行库。
 
 ```bash
-curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v0.14.3/vcftools-ng-v0.14.3-linux-x86_64.tar.gz
-curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v0.14.3/vcftools-ng-v0.14.3-linux-x86_64.tar.gz.sha256
-sha256sum -c vcftools-ng-v0.14.3-linux-x86_64.tar.gz.sha256
-tar -xzf vcftools-ng-v0.14.3-linux-x86_64.tar.gz
-./vcftools-ng-v0.14.3-linux-x86_64/bin/vcftools-ng --version
+curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v1.0.0/vcftools-ng-v1.0.0-linux-x86_64.tar.gz
+curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v1.0.0/vcftools-ng-v1.0.0-linux-x86_64.tar.gz.sha256
+sha256sum -c vcftools-ng-v1.0.0-linux-x86_64.tar.gz.sha256
+tar -xzf vcftools-ng-v1.0.0-linux-x86_64.tar.gz
+./vcftools-ng-v1.0.0-linux-x86_64/bin/vcftools-ng --version
 ```
 
 压缩包SHA-256：
-`06856558741135d92c2242ec1d08f9714317a99af9ea47c31bdbbc1d32b57560`。
+`fb83380f3437a119ebf0cd6c00bdab05edef378c7b387ab61b7a712d1ba1b621`。
 
 便携包面向 glibc 2.17 或更高版本，在 CentOS 7 兼容的
 manylinux2014 基线上构建。无需安装 CMake、编译器、Conda、系统
@@ -198,7 +198,8 @@ HTSlib 或系统 bcftools。解压后请保持 `bin`、`lib` 和 `libexec`
 | [v0.13.1](docs/releases/v0.13.1.md) | 消除常用选择和群体统计的通用流水线开销 | 直接位点/样本投影；pi/Tajima/FST归约；Plain VCF自适应零拷贝 | 历史性能里程碑 |
 | [v0.14.1](docs/releases/v0.14.1.md) | 统一精确能力决策并减少无用解码与后处理 | 不可变 QueryPlan；按需 FORMAT；连续 LD；sample-major PCA；边界加固 | 已由v0.14.2继承 |
 | [v0.14.2](docs/releases/v0.14.2.md) | 恢复便携版BGZF/BCF及超大Plain VCF性能 | libdeflate 1.25；BCF感知预算；8 GiB以内mmap、更大输入pread | 历史性能记录 |
-| [v0.14.3](docs/releases/v0.14.3.md) | 修复输入和压缩线程合计超出 CPU 预算的问题 | Linux 下整个进程树共享 CPU 上限 | 推荐正式版 |
+| [v0.14.3](docs/releases/v0.14.3.md) | 修复输入和压缩线程合计超出 CPU 预算的问题 | Linux 下整个进程树共享 CPU 上限 | 历史版本 |
+| [v1.0.0](docs/releases/v1.0.0.md) | 自动共享 CPU，优化 VCF 与 BCF 读取 | 同机全量核对，覆盖默认和手动预算 | 推荐正式版 |
 
 ### CPU 预算
 
@@ -207,7 +208,7 @@ HTSlib 或系统 bcftools。解压后请保持 `bin`、`lib` 和 `libexec`
 上级目录的配额，非整数 CPU 配额向上取整。显式请求可以超过 128。主进程、
 压缩线程和自动启动的 bcftools 子进程共用这一上限。等待 I/O 的线程可以重叠。
 
-省略 `--threads` 时，v1.0.0 候选版在 Linux 上优先使用物理核，通常最多
+省略 `--threads` 时，v1.0.0在 Linux 上优先使用物理核，通常最多
 分配 128 个逻辑 CPU。只要有效用户、
 继承的 CPU 掩码和应用 `-t` 之前的可用预算一致，独立命令就会自动协调。
 不同终端启动的命令也可以相互识别，无需额外启动器或内存绑定。
@@ -268,7 +269,7 @@ BCF 顺序读取时，独立位点统计在 1 至 7 个 CPU 下合并计算与�
 样本过滤、复杂基因型和依赖全局状态的统计仍执行相应的通用计算。日志中的
 `compute fused` 表示计算已经合并执行。
 
-候选版仅在以下条件全部满足时才可自动使用全部可见逻辑 CPU，最多 192 个。
+v1.0.0 仅在以下条件全部满足时才可自动使用全部可见逻辑 CPU，最多 192 个。
 
 - Linux 启动协调可用，且启动时同组只有当前进程。
 - 实际分配覆盖整个可见掩码，共 64–192 个逻辑 CPU。每个可见物理核都有
