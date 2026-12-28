@@ -4,6 +4,12 @@
 
 [冻结基线与版本路线](../benchmarks/results/server-20261226/README.zh-CN.md) · [交互曲线](../benchmarks/results/server-20261226/report.html) · [三轮汇总](../benchmarks/results/server-20261226/summary.tsv) · [逐次数据](../benchmarks/results/server-20261226/runs.tsv) · [环境和参数](../benchmarks/results/server-20261226/baseline.json)
 
+## v1.0.1
+
+[服务器实测与复核方法](../benchmarks/results/v101-20261227/README.zh-CN.md) · [四场景逐轮数据](../benchmarks/results/v101-20261227/qualification/runs.tsv) · [交互图表](../benchmarks/results/v101-20261227/report.html) · [技术记录](versions/v1.0.1.md)
+
+正式包 `f2f84b33` 修复了 VCF 重编码的表头顺序。412 样本全量输入的三种格式重新运行原版，四个场景各测默认和 11 个手动档，三轮 144 次均逐字节匹配。新增两个 157 样本文件的全量计数和各 23,000 条记录的兼容性验证。后续按变异类型、基因型和任务覆盖组织验收，保留历史调用软件专项的原始记录。
+
 ## v1.0.0
 
 [本轮说明](../benchmarks/results/launch-20261227/README.zh-CN.md) ·

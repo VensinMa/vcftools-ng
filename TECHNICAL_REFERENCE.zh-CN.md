@@ -4,35 +4,38 @@
 
 vcftools-ng 是 VCFtools 0.1.17 的实验性高性能、输出兼容后继实现。
 
-**最新正式版：**
-[v1.0.0 — 自动 CPU 调度](https://github.com/VensinMa/vcftools-ng/releases/tag/v1.0.0)
+**[v1.0.1 — 保留 VCF 表头顺序](https://github.com/VensinMa/vcftools-ng/releases/tag/v1.0.1)**
 
-**v1.0.0** 已加入自动多进程调度和 BCF 顺序读取优化。普通使用可直接省略
-`--threads`，也可用 `--threads N` 限制整个进程树使用的 CPU 数。
-[服务器实测与验收](benchmarks/results/launch-20261227/README.zh-CN.md) ·
-[版本说明](docs/versions/v1.0.0.md) · [开发路线](docs/roadmap-v1.0.0.zh-CN.md)
+使用 `--keep` 或 `--remove` 选择样本后，重编码的 VCF 会保留输入中的
+`##FILTER` 声明顺序。回归测试中，v1.0.0 曾交换两行表头，变异记录和
+等位基因计数与 VCFtools 0.1.17 一致。修复后整个文件逐字节一致。
 
-## 双路 EPYC 全量验收
+省略 `--threads` 即可自动分配 CPU，使用 `--threads N` 可以限制整个进程树的 CPU 数。
+[发布说明](docs/releases/v1.0.1.md) · [技术记录](docs/versions/v1.0.1.md) ·
+[服务器实测](benchmarks/results/v101-20261227/README.zh-CN.md)
 
-在双路 AMD EPYC 7A23 上，四种场景分别测试默认和 11 个手动线程档。
-11,230,392 条输入经过七项过滤后保留 5,425,725 条，输出为保留全部 INFO 的普通 VCF。
-48 个组合全部通过与 VCFtools 0.1.17 的逐字节和 SHA-256 核对。
-每个组合测三轮，144 次全量运行全部通过。v1.0.0 耗时取中位数，原版每种格式测一次。
+## v1.0.1 全量验收
 
-| 输入 | 原版秒 | 默认秒 | 默认加速 | 最快手动档 | 手动秒 | 默认差距 | 默认 CPU | 默认 RSS MiB |
+双路 AMD EPYC 7A23，96 核、192 个逻辑 CPU。412 个样本、11,230,392 条记录，
+七项过滤后输出含全部 INFO 的普通 VCF，保留 5,425,725 条。默认档和 11 个
+手动线程档各测三轮，四种输入共 144 次，全部与同格式的 VCFtools 0.1.17
+输出逐字节一致。表中原版每种格式重新测一次，v1.0.1 取三轮中位数。
+
+| 输入 | 原版秒 | 默认秒 | 加速 | 最快手动线程 | 手动秒 | 默认差距 | 默认 CPU | 峰值 MiB |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| BGZF + TBI | 3585.93 | 28.50 | 125.80× | 32 | 28.87 | -1.3% | 1446% | 938 |
-| BGZF 初始无索引 | 3585.93 | 139.30 | 25.74× | 16 | 135.92 | +2.5% | 481% | 939 |
-| 普通 VCF | 3305.91 | 33.02 | 100.10× | 32 | 33.18 | -0.5% | 745% | 866 |
-| BCF | 3221.87 | 34.38 | 93.71× | 32 | 34.08 | +0.9% | 1692% | 127 |
+| BGZF + TBI | 3551.19 | 28.81 | 123.26× | 32 | 28.35 | +1.6% | 1440% | 948 |
+| BGZF 初始无索引 | 3551.19 | 142.04 | 25.00× | 48 | 136.33 | +4.2% | 478% | 945 |
+| 普通 VCF | 3295.74 | 33.31 | 98.94× | 32 | 32.78 | +1.6% | 744% | 867 |
+| BCF | 3192.17 | 33.60 | 95.00× | 96 | 33.38 | +0.7% | 1726% | 131 |
 
-耗时包括写入内存文件系统和按需建索引，不含结果比对或持久化刷盘。
-默认档省略 `--threads`，默认差距为相对本场景最快手动档的耗时变化。
-默认档的 CPU 占用率取中位数，100% 表示占用一个逻辑 CPU。RSS 取各轮进程峰值的最大值。
-[原始结果与测试方法](benchmarks/results/launch-20261227/README.zh-CN.md)。
+默认档省略 `--threads`。默认差距为默认耗时相对于最快手动档的变化。
+CPU 列为默认档的中位占用率，100% 表示一个逻辑 CPU。内存列为该档的
+最大峰值 RSS。计时包括写入 tmpfs 和按需建立 CSI，不含核对结果或持久化刷盘。
+[完整线程表](benchmarks/results/v101-20261227/qualification/summary.tsv) · [交互图表](benchmarks/results/v101-20261227/report.html)
 
-
-> **本次未复测历史 GATK 数据。** 205 样本原始输入及两份参考文件缺失。验收使用现有的 412 样本真实数据。
+两个 157 样本文件分别完成全量 `--counts` 验证，共 83,955,466 条记录。
+重编码及样本筛选使用每个文件的 23,000 条子集，
+[12 组表头对照](benchmarks/results/v101-20261227/header-regression.tsv)均通过。
 
 > **[开发性能基线](docs/server-baseline.zh-CN.md)**
 >
@@ -161,19 +164,19 @@ Tajima's D 和 FST 增加单独的锁定矩阵；v0.13.2 另行记录LD、精确
 ## 推荐安装方式
 
 Linux x86_64 便携包解压后即可运行。`bin` 中只放 `vcftools-ng`；用于
-自动构建 CSI 的私有 bcftools 放在 `libexec`。v1.0.0 便携构建同时
+自动构建 CSI 的私有 bcftools 放在 `libexec`。v1.0.1 便携构建同时
 打包 bcftools 1.24、HTSlib 1.24 和所需的非 glibc 运行库。
 
 ```bash
-curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v1.0.0/vcftools-ng-v1.0.0-linux-x86_64.tar.gz
-curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v1.0.0/vcftools-ng-v1.0.0-linux-x86_64.tar.gz.sha256
-sha256sum -c vcftools-ng-v1.0.0-linux-x86_64.tar.gz.sha256
-tar -xzf vcftools-ng-v1.0.0-linux-x86_64.tar.gz
-./vcftools-ng-v1.0.0-linux-x86_64/bin/vcftools-ng --version
+curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v1.0.1/vcftools-ng-v1.0.1-linux-x86_64.tar.gz
+curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v1.0.1/vcftools-ng-v1.0.1-linux-x86_64.tar.gz.sha256
+sha256sum -c vcftools-ng-v1.0.1-linux-x86_64.tar.gz.sha256
+tar -xzf vcftools-ng-v1.0.1-linux-x86_64.tar.gz
+./vcftools-ng-v1.0.1-linux-x86_64/bin/vcftools-ng --version
 ```
 
 压缩包SHA-256：
-`fb83380f3437a119ebf0cd6c00bdab05edef378c7b387ab61b7a712d1ba1b621`。
+`f2f84b331d3be6aff3cdf310bd9b41e3ccdb2b2614d5181abe00e8bb5c6d58fd`。
 
 便携包面向 glibc 2.17 或更高版本，在 CentOS 7 兼容的
 manylinux2014 基线上构建。无需安装 CMake、编译器、Conda、系统
@@ -199,7 +202,8 @@ HTSlib 或系统 bcftools。解压后请保持 `bin`、`lib` 和 `libexec`
 | [v0.14.1](docs/releases/v0.14.1.md) | 统一精确能力决策并减少无用解码与后处理 | 不可变 QueryPlan；按需 FORMAT；连续 LD；sample-major PCA；边界加固 | 已由v0.14.2继承 |
 | [v0.14.2](docs/releases/v0.14.2.md) | 恢复便携版BGZF/BCF及超大Plain VCF性能 | libdeflate 1.25；BCF感知预算；8 GiB以内mmap、更大输入pread | 历史性能记录 |
 | [v0.14.3](docs/releases/v0.14.3.md) | 修复输入和压缩线程合计超出 CPU 预算的问题 | Linux 下整个进程树共享 CPU 上限 | 历史版本 |
-| [v1.0.0](docs/releases/v1.0.0.md) | 自动共享 CPU，优化 VCF 与 BCF 读取 | 同机全量核对，覆盖默认和手动预算 | 推荐正式版 |
+| [v1.0.0](docs/releases/v1.0.0.md) | 自动共享 CPU，优化 VCF 与 BCF 读取 | 同机全量核对，覆盖默认和手动预算 | 历史版本 |
+| [v1.0.1](docs/releases/v1.0.1.md) | 选择样本时保留 VCF 头部顺序 | 四场景全量验收和 SNP、INDEL 对照 | 推荐正式版 |
 
 ### CPU 预算
 
@@ -208,7 +212,7 @@ HTSlib 或系统 bcftools。解压后请保持 `bin`、`lib` 和 `libexec`
 上级目录的配额，非整数 CPU 配额向上取整。显式请求可以超过 128。主进程、
 压缩线程和自动启动的 bcftools 子进程共用这一上限。等待 I/O 的线程可以重叠。
 
-省略 `--threads` 时，v1.0.0在 Linux 上优先使用物理核，通常最多
+省略 `--threads` 时，v1.0.1 在 Linux 上优先使用物理核，通常最多
 分配 128 个逻辑 CPU。只要有效用户、
 继承的 CPU 掩码和应用 `-t` 之前的可用预算一致，独立命令就会自动协调。
 不同终端启动的命令也可以相互识别，无需额外启动器或内存绑定。
@@ -269,7 +273,7 @@ BCF 顺序读取时，独立位点统计在 1 至 7 个 CPU 下合并计算与�
 样本过滤、复杂基因型和依赖全局状态的统计仍执行相应的通用计算。日志中的
 `compute fused` 表示计算已经合并执行。
 
-v1.0.0 仅在以下条件全部满足时才可自动使用全部可见逻辑 CPU，最多 192 个。
+v1.0.1 仅在以下条件全部满足时才可自动使用全部可见逻辑 CPU，最多 192 个。
 
 - Linux 启动协调可用，且启动时同组只有当前进程。
 - 实际分配覆盖整个可见掩码，共 64–192 个逻辑 CPU。每个可见物理核都有

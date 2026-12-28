@@ -5,13 +5,15 @@
 vcftools-ng 是面向常用 VCF 过滤、统计、群体遗传分析和格式重编码任务的
 高性能 VCFtools 0.1.17 兼容实现。
 
-**推荐版本：** [v1.0.0 — 自动 CPU 调度](https://github.com/VensinMa/vcftools-ng/releases/tag/v1.0.0)
+**[v1.0.1 — 保留 VCF 表头顺序](https://github.com/VensinMa/vcftools-ng/releases/tag/v1.0.1)**
 
-**v1.0.0** 会自动协调多个进程的 CPU 分配，优化了 BCF 统计和转写普通 VCF 的速度。
-带索引的 VCF 重编码会根据记录数和样本数调整分片。普通使用可直接省略
-`--threads`，也可用 `--threads N` 限制整个进程树使用的 CPU 数。
-[服务器实测与验收](benchmarks/results/launch-20261227/README.zh-CN.md) ·
-[版本说明](docs/versions/v1.0.0.md) · [开发路线](docs/roadmap-v1.0.0.zh-CN.md)
+使用 `--keep` 或 `--remove` 选择样本后，重编码的 VCF 会保留输入中的
+`##FILTER` 声明顺序。回归测试中，v1.0.0 曾交换两行表头，变异记录和
+等位基因计数与 VCFtools 0.1.17 一致。修复后整个文件逐字节一致。
+
+省略 `--threads` 即可自动分配 CPU，使用 `--threads N` 可以限制整个进程树的 CPU 数。
+[发布说明](docs/releases/v1.0.1.md) · [技术记录](docs/versions/v1.0.1.md) ·
+[服务器实测](benchmarks/results/v101-20261227/README.zh-CN.md)
 
 在 Linux 上，同一用户从不同终端启动的命令可以自动协调 CPU。每个命令使用
 不同的输出前缀即可，无需批量启动工具或内存绑定。下面第一条自动调度，
@@ -25,7 +27,30 @@ vcftools-ng --bcf input.bcf --freq --threads 8 --out frequencies
 程序保留 VCFtools 风格命令，并在声明兼容的范围内保证科学结果一致。
 实际速度取决于参数、输入格式、存储设备、样本数和可用 CPU。
 
-## 双路 EPYC 服务器默认命令对照
+## v1.0.1 全量验收
+
+双路 AMD EPYC 7A23，96 核、192 个逻辑 CPU。412 个样本、11,230,392 条记录，
+七项过滤后输出含全部 INFO 的普通 VCF，保留 5,425,725 条。默认档和 11 个
+手动线程档各测三轮，四种输入共 144 次，全部与同格式的 VCFtools 0.1.17
+输出逐字节一致。表中原版每种格式重新测一次，v1.0.1 取三轮中位数。
+
+| 输入 | 原版秒 | 默认秒 | 加速 | 最快手动线程 | 手动秒 | 默认差距 | 默认 CPU | 峰值 MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| BGZF + TBI | 3551.19 | 28.81 | 123.26× | 32 | 28.35 | +1.6% | 1440% | 948 |
+| BGZF 初始无索引 | 3551.19 | 142.04 | 25.00× | 48 | 136.33 | +4.2% | 478% | 945 |
+| 普通 VCF | 3295.74 | 33.31 | 98.94× | 32 | 32.78 | +1.6% | 744% | 867 |
+| BCF | 3192.17 | 33.60 | 95.00× | 96 | 33.38 | +0.7% | 1726% | 131 |
+
+默认档省略 `--threads`。默认差距为默认耗时相对于最快手动档的变化。
+CPU 列为默认档的中位占用率，100% 表示一个逻辑 CPU。内存列为该档的
+最大峰值 RSS。计时包括写入 tmpfs 和按需建立 CSI，不含核对结果或持久化刷盘。
+[完整线程表](benchmarks/results/v101-20261227/qualification/summary.tsv) · [交互图表](benchmarks/results/v101-20261227/report.html)
+
+两个 157 样本文件分别完成全量 `--counts` 验证，共 83,955,466 条记录。
+重编码及样本筛选使用每个文件的 23,000 条子集，
+[12 组表头对照](benchmarks/results/v101-20261227/header-regression.tsv)均通过。
+
+### 历史对照 · v0.14.3 与 v1.0.0
 
 同一台双路 AMD EPYC 7A23，23 万条记录、412 个样本。计数使用 `--counts`，
 重编码经过七项过滤后输出普通 VCF。每组都省略 `--threads`，表内为六轮中位耗时。
@@ -40,8 +65,6 @@ vcftools-ng --bcf input.bcf --freq --threads 8 --out frequencies
 [分组明细](benchmarks/results/launch-20261227/upgrade/summary.tsv)另列跳过 Conda 启动的旧程序和手动线程结果。
 每次退出后都与 VCFtools 0.1.17 的结果逐字节比较。
 [服务器实测报告](benchmarks/results/launch-20261227/README.zh-CN.md)列出 1,123 万条记录的完整测试和默认参数与最快手动档的差距。
-
-> **本次未复测历史 GATK 数据。** 205 样本原始输入及两份参考文件缺失。验收使用现有的 412 样本真实数据。 每个组合测三轮，144 次全量运行全部通过。v1.0.0 耗时取中位数，原版每种格式测一次。
 
 > **[开发性能基线](docs/server-baseline.zh-CN.md)**
 >
@@ -93,12 +116,14 @@ CentOS 7 和 Ubuntu 20.04 容器中验证。`bin` 中只有 `vcftools-ng`，私�
 工具位于 `libexec`，不会污染用户的 PATH。
 
 ```bash
-curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v1.0.0/vcftools-ng-v1.0.0-linux-x86_64.tar.gz
-curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v1.0.0/vcftools-ng-v1.0.0-linux-x86_64.tar.gz.sha256
-sha256sum -c vcftools-ng-v1.0.0-linux-x86_64.tar.gz.sha256
-tar -xzf vcftools-ng-v1.0.0-linux-x86_64.tar.gz
-./vcftools-ng-v1.0.0-linux-x86_64/bin/vcftools-ng --help
+curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v1.0.1/vcftools-ng-v1.0.1-linux-x86_64.tar.gz
+curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v1.0.1/vcftools-ng-v1.0.1-linux-x86_64.tar.gz.sha256
+sha256sum -c vcftools-ng-v1.0.1-linux-x86_64.tar.gz.sha256
+tar -xzf vcftools-ng-v1.0.1-linux-x86_64.tar.gz
+./vcftools-ng-v1.0.1-linux-x86_64/bin/vcftools-ng --help
 ```
+
+SHA-256 · `f2f84b331d3be6aff3cdf310bd9b41e3ccdb2b2614d5181abe00e8bb5c6d58fd`
 
 不需要编译器、CMake、Conda 环境、系统 HTSlib 或系统 bcftools。解压后的
 `bin`、`lib`、`libexec` 目录需要放在一起。
@@ -158,7 +183,7 @@ vcftools-ng --gzvcf input.vcf.gz --threads 16 \
 |---|---|---|
 | 文件形式的 `--recode` | 确定性 BGZF VCF：`PREFIX.recode.vcf.gz` | 用 `--recode-vcf` 输出未压缩的 `PREFIX.recode.vcf` |
 | 输入后端/索引 | 根据格式、工作负载、存储和有效线程自适应 | 高级诊断：`--input-backend stream\|plain\|indexed` |
-| 线程数 | v1.0.0 优先使用物理核，自动上限通常为 128 | `--threads N` 或 `-t N` 设置整个进程树的 CPU 上限 |
+| 线程数 | v1.0.1 优先使用物理核，自动上限通常为 128 | `--threads N` 或 `-t N` 设置整个进程树的 CPU 上限 |
 | 运行日志 | 默认写入 `PREFIX.log`，终端信息继续保留 | `--log-file FILE` 或 `--no-log-file` |
 | 多种输出 | 能兼容的分析共享同一次扫描 | 在一条命令中列出全部所需输出参数 |
 | 运行失败 | 科学结果先暂存，全部成功后事务式发布 | 无需设置；失败时保留原有目标文件 |
@@ -208,7 +233,7 @@ BCF 即使已有 CSI，通常仍选择更快的流式路径；限制染色体/�
 ## 推荐设置
 
 - 日常使用保持 `--input-backend auto`。
-- 通常可省略 `--threads`。v1.0.0 在 Linux 上优先使用物理核，通常最多 128
+- 通常可省略 `--threads`。v1.0.1 在 Linux 上优先使用物理核，通常最多 128
   个逻辑 CPU。同一用户在相同 CPU 范围和资源限额下独立启动的命令会自动
   协调，优先选用空闲物理核，尽量让每个任务留在一个 NUMA 节点。单任务
   必须跨节点时，程序会根据各节点可用的核数尽量均分。多个命令

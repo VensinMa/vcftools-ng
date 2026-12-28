@@ -42,7 +42,7 @@ and v0.14.2 drivers have different thread sets or reuse rules. They do not
 implement the EPYC release gate. The new development runner covers three
 scenarios on 230k records and does not qualify a release.
 
-For v1.0.0, add an invocation with no thread option to the EPYC matrix of
+Starting with v1.0.0, add an invocation with no thread option to the EPYC matrix of
 explicit 1/2/4/8/16/32/48/64/96/128/192 threads. Record the effective CPU
 budget independently of the request. Compare each default to the fastest
 measured explicit setting for that build, and compare explicit results at
@@ -59,6 +59,11 @@ sidecar on every run, so its time includes CSI construction only when the
 adaptive policy selects construction. The BCF row does not encode index state
 in its scenario name: the default policy chooses the fastest known backend
 for the workload and the log records that choice.
+
+For [v1.0.1](versions/v1.0.1.md) the complete requalification included
+three fresh Original runs and all 144 candidates. The additional
+[variant checks](../benchmarks/check-v101-cultivar.py) cover both whole
+files for counts and use fixed subsets for recoding.
 
 The first candidate repeat for every scenario/thread must pass byte comparison
 before later repeats begin. A row whose first application wall time exceeds

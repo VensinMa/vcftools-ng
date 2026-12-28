@@ -12,7 +12,10 @@ development version.
 - Flag fixture: `tests/fixtures/osmanthus412.flags.23chr_1k`, containing
   23,000 records derived from the same real data and deterministic
   FILTER/INFO/FT annotations.
-- GATK fixture: `tests/fixtures/osmanthus205.gatk.23chr_1k`, containing 23,000
+- Current sample-selection and allele-count coverage includes two
+  157-sample inputs. See [v1.0.1](v1.0.1.md) for the full-count and
+  subset workloads.
+- Historical GATK fixture, archived starting with v1.0.1: `tests/fixtures/osmanthus205.gatk.23chr_1k`, containing 23,000
   records and all 205 samples from an independent GATK callset. Its source,
   artifact, and Original-oracle hashes are locked in the fixture provenance
   and `tests/golden/SHA256SUMS`.

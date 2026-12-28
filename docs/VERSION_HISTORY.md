@@ -36,6 +36,17 @@ benchmark; workloads differ between rows. Consult the per-version page before
 comparing versions directly. v0.9.0 also reran the six-output sample workload
 at 3.11/3.13 seconds for 8/16 threads.
 
+## v1.0.1
+
+[Release notes](releases/v1.0.1.md) · [Technical record](versions/v1.0.1.md) · [Server measurements](../benchmarks/results/v101-20261227/README.zh-CN.md)
+
+Preserves VCF metadata order when recoding subsets. All 144 full-data
+comparisons passed on a new run, including default and explicit CPU budgets.
+Additional tests cover unfiltered counts on 83,955,466 records across two
+157-sample inputs. Recoding and sample-selection tests used 23,000 records
+per file. The 12 paired cases found only a two-line header swap in v1.0.0
+and matched the complete original output in v1.0.1.
+
 ## v1.0.0
 
 The [technical record](versions/v1.0.0.md) covers default multi-process

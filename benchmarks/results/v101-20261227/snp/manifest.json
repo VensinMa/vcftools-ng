@@ -1,0 +1,39 @@
+{
+  "locks": {
+    "dataset": "snp",
+    "files": "fc999e33c7754b9e7e626a408094687c603a1a6281c7e95a25fe3dfe51108b66",
+    "runner": "bec9e76b111501e6592af9eb88d9661af64206168029a2c6b962ea480d7890b0",
+    "controller": "e33301eae31891a9b39b32663fa9f1597ccc6d20b8694ae408c6dc06b179b319",
+    "cases": 96,
+    "filters": [
+      "--min-alleles",
+      "2",
+      "--max-alleles",
+      "2",
+      "--minGQ",
+      "10",
+      "--minQ",
+      "30",
+      "--min-meanDP",
+      "7",
+      "--max-missing",
+      "0.9",
+      "--maf",
+      "0.1"
+    ],
+    "selections": {
+      "25": 39,
+      "50": 79,
+      "75": 118
+    },
+    "archive": "f2f84b331d3be6aff3cdf310bd9b41e3ccdb2b2614d5181abe00e8bb5c6d58fd",
+    "original": "8950bcdc1900e6c86df93c39502d46752ec5bdaa01426b86f56cbe94c14fae15",
+    "samples": 157,
+    "sites": 23000
+  },
+  "package": {
+    "launcher": "ee206a2040a1a4531b7aed386da992056fb9adbc982324c227b69b2a9fa35dca",
+    "binary": "9dc71c0c3164e9a1faa7a1c7922cf36cfb6e3db47c3e61b0aaf395b99f0787a9",
+    "helper": "b3c540dc25a29f7c5e8ee4eb0cf95a676ede7dbbf96a97b74560130a9471bfbf"
+  }
+}

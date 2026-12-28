@@ -1,0 +1,5 @@
+requested	effective	backend	seconds	records	bytes	sha256	check
+original	1	VCFtools 0.1.17	1482.081426	74075993	2361535209	9ed00e1987ab46a51f34ae96d785ee0ab2f4d80fbba06c63a6aeafe8ecea042a	PASS
+auto	192	fast-counts-indexed-bgzf	28.356787	74075993	2361535209	9ed00e1987ab46a51f34ae96d785ee0ab2f4d80fbba06c63a6aeafe8ecea042a	PASS
+32	32	fast-counts-indexed-bgzf	32.457533	74075993	2361535209	9ed00e1987ab46a51f34ae96d785ee0ab2f4d80fbba06c63a6aeafe8ecea042a	PASS
+128	128	fast-counts-indexed-bgzf	29.710217	74075993	2361535209	9ed00e1987ab46a51f34ae96d785ee0ab2f4d80fbba06c63a6aeafe8ecea042a	PASS

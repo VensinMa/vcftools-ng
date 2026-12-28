@@ -4,39 +4,43 @@
 
 Experimental high-performance, output-compatible successor to VCFtools 0.1.17.
 
-**Latest release:** [v1.0.0 — Automatic CPU Sharing](https://github.com/VensinMa/vcftools-ng/releases/tag/v1.0.0)
+**[v1.0.1 — Preserve VCF Header Order](https://github.com/VensinMa/vcftools-ng/releases/tag/v1.0.1)**
 
-**v1.0.0** adds automatic CPU sharing across commands and
-faster sequential BCF statistics. Omit `--threads` for automatic selection
-or set `--threads N` for a process-tree limit. See the
-[technical record](docs/versions/v1.0.0.md) and
-[server measurements](benchmarks/results/launch-20261227/README.zh-CN.md) (Chinese).
+When you select samples with `--keep` or `--remove`, VCF output now
+preserves the order of `##FILTER` declarations. Affected v1.0.0 files in
+the regression set had two swapped header lines. Their variant rows and
+allele counts were already identical to VCFtools 0.1.17.
 
-## Full-data validation
+Leave `--threads` unset for automatic CPU sharing, or set `--threads N`
+to cap CPU use for the command and its children.
+[Release notes](docs/releases/v1.0.1.md) · [Technical record](docs/versions/v1.0.1.md) ·
+[Server results](benchmarks/results/v101-20261227/README.zh-CN.md) (Chinese)
 
-All **48** workload and CPU budget combinations produced byte-identical
-output against VCFtools 0.1.17 on the same dual AMD EPYC 7A23 server.
-The run read 11,230,392 records for 412 samples and retained 5,425,725 after
-seven filters. Outputs were uncompressed VCF including all INFO fields.
-Each check included byte comparison and SHA-256. Timing includes writes
-to tmpfs and building a CSI when required. It excludes verification and
-durable storage. The unindexed and TBI cases share the same Original file.
+## v1.0.1 full-data validation
 
-All 144 full-data runs passed. We measured each v1.0.0 configuration three times and report the median elapsed time. Each Original input was measured once.
+The dual AMD EPYC 7A23 server has 96 cores and 192 logical CPUs. Seven filters
+retained 5,425,725 of 11,230,392 records for 412 samples. All 144 uncompressed
+VCF outputs, including INFO fields, matched VCFtools 0.1.17 byte for byte.
+Each row covers the default and eleven explicit thread budgets. We measured
+each Original format once and each v1.0.1 setting three times.
 
-| Input | Original s | Default s | Speedup | Best explicit | Explicit s | Default gap | CPU | RSS MiB |
+| Input | Original s | Default s | Speedup | Best explicit | Explicit s | Default gap | CPU | Peak MiB |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| BGZF + TBI | 3585.93 | 28.50 | 125.80× | 32 | 28.87 | -1.3% | 1446% | 938 |
-| BGZF without a sidecar | 3585.93 | 139.30 | 25.74× | 16 | 135.92 | +2.5% | 481% | 939 |
-| Plain VCF | 3305.91 | 33.02 | 100.10× | 32 | 33.18 | -0.5% | 745% | 866 |
-| BCF | 3221.87 | 34.38 | 93.71× | 32 | 34.08 | +0.9% | 1692% | 127 |
+| BGZF + TBI | 3551.19 | 28.81 | 123.26× | 32 | 28.35 | +1.6% | 1440% | 948 |
+| BGZF without a sidecar | 3551.19 | 142.04 | 25.00× | 48 | 136.33 | +4.2% | 478% | 945 |
+| Plain VCF | 3295.74 | 33.31 | 98.94× | 32 | 32.78 | +1.6% | 744% | 867 |
+| BCF | 3192.17 | 33.60 | 95.00× | 96 | 33.38 | +0.7% | 1726% | 131 |
 
-The default omits `--threads`. The fastest explicit setting is selected
-from 1, 2, 4, 8, 16, 32, 48, 64, 96, 128, and 192. The gap is the relative
-change in elapsed time against that setting. For the default setting, CPU is the median utilization and RSS is the largest
-peak memory reading. A CPU value of 100% represents one logical CPU.
+Time and CPU use are medians. One logical CPU corresponds to 100%. Peak
+memory is the largest observed RSS. The default gap compares elapsed time
+without `--threads` to the fastest explicit setting. Times include writes to
+tmpfs and any CSI construction. File verification and durable storage are
+outside the timed interval.
+[All settings](benchmarks/results/v101-20261227/qualification/summary.tsv) · [Interactive report](benchmarks/results/v101-20261227/report.html)
 
-> **Validation limit.** The historical 205-sample GATK input and its two reference files were unavailable. That test was **not rerun**. The results below use the available 412-sample data.
+We also checked unfiltered `--counts` on all 83,955,466 records across two
+157-sample files. Recoding and sample selection used 23,000 records per file.
+All [12 header comparisons](benchmarks/results/v101-20261227/header-regression.tsv) passed.
 
 > **[Development performance baseline](docs/server-baseline.zh-CN.md)** (in Chinese)
 >
@@ -204,19 +208,19 @@ for the fixed development, release-candidate, and full-data evidence policy.
 
 The portable Linux x86_64 archive is ready to run after extraction. `bin`
 contains only `vcftools-ng`; private bcftools support for automatic CSI
-construction is kept under `libexec`. The v1.0.0 archive bundles bcftools
+construction is kept under `libexec`. The v1.0.1 archive bundles bcftools
 1.24, HTSlib 1.24 and the required non-glibc runtime libraries.
 
 ```bash
-curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v1.0.0/vcftools-ng-v1.0.0-linux-x86_64.tar.gz
-curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v1.0.0/vcftools-ng-v1.0.0-linux-x86_64.tar.gz.sha256
-sha256sum -c vcftools-ng-v1.0.0-linux-x86_64.tar.gz.sha256
-tar -xzf vcftools-ng-v1.0.0-linux-x86_64.tar.gz
-./vcftools-ng-v1.0.0-linux-x86_64/bin/vcftools-ng --version
+curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v1.0.1/vcftools-ng-v1.0.1-linux-x86_64.tar.gz
+curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v1.0.1/vcftools-ng-v1.0.1-linux-x86_64.tar.gz.sha256
+sha256sum -c vcftools-ng-v1.0.1-linux-x86_64.tar.gz.sha256
+tar -xzf vcftools-ng-v1.0.1-linux-x86_64.tar.gz
+./vcftools-ng-v1.0.1-linux-x86_64/bin/vcftools-ng --version
 ```
 
 Archive SHA-256:
-`fb83380f3437a119ebf0cd6c00bdab05edef378c7b387ab61b7a712d1ba1b621`.
+`f2f84b331d3be6aff3cdf310bd9b41e3ccdb2b2614d5181abe00e8bb5c6d58fd`.
 
 The archive requires Linux x86_64 with glibc 2.17 or newer. It is built on a
 CentOS 7-compatible manylinux2014 baseline and is tested in clean CentOS 7
@@ -244,7 +248,8 @@ the technical archive and do not compete with the current usage guidance.
 | [v0.14.1](docs/releases/v0.14.1.md) | Unified exact capability decisions and reduced unnecessary decode/post-scan work | Immutable QueryPlan; on-demand FORMAT fields; contiguous LD; sample-major PCA; hardened boundaries | Inherited by v0.14.2 |
 | [v0.14.2](docs/releases/v0.14.2.md) | Recovered portable BGZF/BCF performance and oversized Plain VCF efficiency | libdeflate 1.25; BCF-aware budget; mmap ≤8 GiB, aligned pread above it | Historical performance record |
 | [v0.14.3](docs/releases/v0.14.3.md) | Fixed CPU oversubscription across input and compression pools | Shared Linux process-tree CPU limit | Historical release |
-| [v1.0.0](docs/releases/v1.0.0.md) | Automatic CPU sharing, faster VCF and BCF reads | Full EPYC grid at automatic and explicit budgets | Recommended release |
+| [v1.0.0](docs/releases/v1.0.0.md) | Automatic CPU sharing, faster VCF and BCF reads | Full EPYC grid at automatic and explicit budgets | Historical release |
+| [v1.0.1](docs/releases/v1.0.1.md) | VCF header order when selecting samples | Full EPYC grid and SNP/INDEL checks | Recommended release |
 
 ### CPU budgets
 
@@ -266,7 +271,7 @@ It stays within the inherited CPU mask. The log reports `compute fused` when
 the caller or reader performs the calculation. Complex genotypes and
 stateful operations retain the general processing path.
 
-Without `--threads`, v1.0.0 prefers physical cores on Linux
+Without `--threads`, v1.0.1 prefers physical cores on Linux
 and normally caps the budget at 128 logical CPUs.
 At startup it coordinates independent commands with the same effective UID,
 inherited CPU mask and available budget before `-t`. This includes commands

@@ -1,7 +1,12 @@
 # Parameter compatibility and optimization status
 
-This document covers v1.0.0 and preserves earlier compatibility records. VCFtools 0.1.17
+This document covers v1.0.1 and preserves earlier compatibility records. VCFtools 0.1.17
 source and output files are the compatibility oracle.
+
+For text VCF input, v1.0.1 preserves `##FILTER` declaration order in plain
+and compressed VCF recodes. Selecting samples with `--keep` or `--remove`
+retains their input order on `#CHROM`. Header line endings are LF.
+[Header comparison](../benchmarks/results/v101-20261227/header-regression.tsv) · [Test scope](versions/v1.0.1.md)
 
 The terms below are deliberately separate:
 
@@ -133,7 +138,7 @@ rejects the unsafe combination instead of presenting it as compatible.
 
 The direct VCF parser is not limited to `0/0`, `0/1`, `1/1`, `./.`, `0|0`,
 `0|1`, and `1|1`. The real DeepVariant fixture also contains `./0` and `./1`;
-the real GATK fixture contains phased calls, haploid `.`, and multiallelic
+the archived GATK fixture contains phased calls, haploid `.`, and multiallelic
 diploids using allele indices 2-4. A locked synthetic Original gate further
 covers reverse heterozygotes, both orientations of partial missingness,
 phased partial missingness, called haploids, and multi-digit allele indices.
@@ -159,9 +164,9 @@ it is skipped, rejected, or otherwise limited as stated.
 
 The test-only environment variable `VCFTOOLS_NG_TEST_PARSER` accepts `auto`,
 `generic`, or `specialized`. Release gates compare generic and specialized
-scalar results against each other and against Original-locked DeepVariant,
-GATK, and synthetic GT artifacts. It is development infrastructure, not a
-supported user-facing tuning option.
+scalar results against each other and against Original-locked real and synthetic GT artifacts. The historical
+GATK-specific comparison is archived. This development option is outside
+the supported user interface.
 
 If a future corrected mode is added, it must use an explicit mode/name and
 must not silently change `--compat exact` output.

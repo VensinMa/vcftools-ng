@@ -1,5 +1,20 @@
 # Server development performance
 
+## v1.0.1 qualification
+
+- [Results](results/v101-20261227/README.zh-CN.md) · [Offline verification](results/v101-20261227/verify.py) · [Full timing grid](results/v101-20261227/qualification/summary.tsv)
+- [run-release-v101.py](run-release-v101.py) pins the new package and
+  reuses the four-scenario procedure. Each input format has a fresh
+  VCFtools 0.1.17 reference. Every candidate point passed three times.
+- [check-v101-cultivar.py](check-v101-cultivar.py) covers two 157-sample
+  inputs with full counts and 23,000-record subsets. The
+  [paired check](check-header-regression.py) isolates the FILTER-order
+  difference between the two v1 packages with the same CPU limit.
+- To verify without private data, run
+  `python3 -B benchmarks/results/v101-20261227/verify.py` from the repository root.
+  Use `--check-source` from the v1.0.1 checkout and `--archive PATH` to verify
+  an optional portable archive.
+
 ## v1.0.0 qualification
 
 - [Run report](results/launch-20261227/README.zh-CN.md) and

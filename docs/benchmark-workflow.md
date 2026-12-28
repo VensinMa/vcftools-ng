@@ -114,6 +114,11 @@ repeat byte for byte, and then performs the agreed repeats. It updates README,
 version history, environment report, portable Linux x86_64 archive, master,
 and GitHub Release together.
 
+The [v1.0.1 qualification](../benchmarks/results/v101-20261227/README.zh-CN.md) regenerated Original for all
+three formats under the explicit full-rerun request. Its new evidence
+pins the archive and checks all 144 results, including three complete
+passes over every default and manual setting.
+
 The v0.13.0 storage matrix uses at most three candidate repeats. A row whose
 first application-wall time exceeds 1,800 seconds runs only once. Otherwise,
 every row runs twice after its first-repeat exactness gate. If either of those

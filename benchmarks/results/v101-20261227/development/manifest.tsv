@@ -1,0 +1,17 @@
+key	value
+date	2026-12-27T20:54:36+08:00
+revision_label	portable-1.0.1-f2f84b33
+git_commit	1a49558c2fc5d98931d21921e8d05a89f11d6c1a
+ng_version	vcftools-ng 1.0.1
+ng_binary_sha256	ee206a2040a1a4531b7aed386da992056fb9adbc982324c227b69b2a9fa35dca
+git_tree_state	clean
+baseline_lock_sha256	2758de9f4de8eeea72b8a4c2d9f549f16a7e9da6115ccff66841abb17ab14adc
+scenarios	BGZF VCF + TBI;Plain VCF;BCF adaptive streaming full-scan path
+bcf_development_policy	default auto policy validates and preserves an existing CSI but must select stream for full-file recode
+threads	1 2 4 8 16 32
+workload	--min-alleles 2 --max-alleles 2 --minGQ 10 --minQ 30 --min-meanDP 7 --max-missing 0.9 --maf 0.1 --recode --recode-INFO-all --stdout
+oracle_policy	correctness only, cross-host timing disabled
+comparison	cmp plus SHA-256
+cache	operating-system cache not flushed
+archive_sha256	f2f84b331d3be6aff3cdf310bd9b41e3ccdb2b2614d5181abe00e8bb5c6d58fd
+driver_sha256	2163106923825add3ef80c5b92dd2b24df08e98d52f668d6968a5c199b4b2364

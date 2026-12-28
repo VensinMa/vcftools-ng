@@ -5,14 +5,17 @@
 A high-performance, output-compatible successor to VCFtools 0.1.17 for common
 VCF filtering, statistics, population analyses, and recoding workloads.
 
-**Recommended release:** [v1.0.0 — Automatic CPU Sharing](https://github.com/VensinMa/vcftools-ng/releases/tag/v1.0.0)
+**[v1.0.1 — Preserve VCF Header Order](https://github.com/VensinMa/vcftools-ng/releases/tag/v1.0.1)**
 
-**v1.0.0** adds automatic CPU sharing across commands and
-improves BCF statistics and filtered conversion to plain VCF. Indexed
-VCF reads now size output windows using record and sample counts. Omit `--threads`
-for automatic selection or set `--threads N` for a process-tree limit. See the
-[technical record](docs/versions/v1.0.0.md) and
-[server measurements](benchmarks/results/launch-20261227/README.zh-CN.md) (Chinese).
+When you select samples with `--keep` or `--remove`, VCF output now
+preserves the order of `##FILTER` declarations. Affected v1.0.0 files in
+the regression set had two swapped header lines. Their variant rows and
+allele counts were already identical to VCFtools 0.1.17.
+
+Leave `--threads` unset for automatic CPU sharing, or set `--threads N`
+to cap CPU use for the command and its children.
+[Release notes](docs/releases/v1.0.1.md) · [Technical record](docs/versions/v1.0.1.md) ·
+[Server results](benchmarks/results/v101-20261227/README.zh-CN.md) (Chinese)
 
 Run ordinary commands with different output prefixes. On Linux, eligible jobs
 launched by the same user can share a CPU allocation across terminals. No
@@ -28,7 +31,33 @@ vcftools-ng keeps VCFtools-style commands and exact scientific output where
 compatibility is claimed. Performance depends on the command, input format,
 storage, sample count and available CPUs.
 
-## Default commands on the dual EPYC server
+## v1.0.1 full-data validation
+
+The dual AMD EPYC 7A23 server has 96 cores and 192 logical CPUs. Seven filters
+retained 5,425,725 of 11,230,392 records for 412 samples. All 144 uncompressed
+VCF outputs, including INFO fields, matched VCFtools 0.1.17 byte for byte.
+Each row covers the default and eleven explicit thread budgets. We measured
+each Original format once and each v1.0.1 setting three times.
+
+| Input | Original s | Default s | Speedup | Best explicit | Explicit s | Default gap | CPU | Peak MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| BGZF + TBI | 3551.19 | 28.81 | 123.26× | 32 | 28.35 | +1.6% | 1440% | 948 |
+| BGZF without a sidecar | 3551.19 | 142.04 | 25.00× | 48 | 136.33 | +4.2% | 478% | 945 |
+| Plain VCF | 3295.74 | 33.31 | 98.94× | 32 | 32.78 | +1.6% | 744% | 867 |
+| BCF | 3192.17 | 33.60 | 95.00× | 96 | 33.38 | +0.7% | 1726% | 131 |
+
+Time and CPU use are medians. One logical CPU corresponds to 100%. Peak
+memory is the largest observed RSS. The default gap compares elapsed time
+without `--threads` to the fastest explicit setting. Times include writes to
+tmpfs and any CSI construction. File verification and durable storage are
+outside the timed interval.
+[All settings](benchmarks/results/v101-20261227/qualification/summary.tsv) · [Interactive report](benchmarks/results/v101-20261227/report.html)
+
+We also checked unfiltered `--counts` on all 83,955,466 records across two
+157-sample files. Recoding and sample selection used 23,000 records per file.
+All [12 header comparisons](benchmarks/results/v101-20261227/header-regression.tsv) passed.
+
+### Earlier comparison of v0.14.3 and v1.0.0
 
 Median seconds for 230,000 records and 412 samples on two AMD EPYC 7A23
 processors. Counts use `--counts`. Recode applies seven filters and writes
@@ -45,8 +74,6 @@ also times the old binary directly and shows explicit thread settings.
 Each output was compared byte for byte with VCFtools 0.1.17 outside the timed
 interval. The [server report](benchmarks/results/launch-20261227/README.zh-CN.md) includes the
 11,230,392-record runs and the gap to each workload’s fastest manual setting.
-
-> **Validation limit.** The historical 205-sample GATK input and its two reference files were unavailable. That test was **not rerun**. The results below use the available 412-sample data. All 144 full-data runs passed. We measured each v1.0.0 configuration three times and report the median elapsed time. Each Original input was measured once.
 
 > **[Development performance baseline](docs/server-baseline.zh-CN.md)** (in Chinese)
 >
@@ -106,12 +133,14 @@ The portable Linux x86_64 archive runs after extraction. It targets glibc
 `libexec`.
 
 ```bash
-curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v1.0.0/vcftools-ng-v1.0.0-linux-x86_64.tar.gz
-curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v1.0.0/vcftools-ng-v1.0.0-linux-x86_64.tar.gz.sha256
-sha256sum -c vcftools-ng-v1.0.0-linux-x86_64.tar.gz.sha256
-tar -xzf vcftools-ng-v1.0.0-linux-x86_64.tar.gz
-./vcftools-ng-v1.0.0-linux-x86_64/bin/vcftools-ng --help
+curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v1.0.1/vcftools-ng-v1.0.1-linux-x86_64.tar.gz
+curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v1.0.1/vcftools-ng-v1.0.1-linux-x86_64.tar.gz.sha256
+sha256sum -c vcftools-ng-v1.0.1-linux-x86_64.tar.gz.sha256
+tar -xzf vcftools-ng-v1.0.1-linux-x86_64.tar.gz
+./vcftools-ng-v1.0.1-linux-x86_64/bin/vcftools-ng --help
 ```
+
+SHA-256 · `f2f84b331d3be6aff3cdf310bd9b41e3ccdb2b2614d5181abe00e8bb5c6d58fd`
 
 No compiler, CMake, Conda environment, system HTSlib, or system bcftools is
 required. Keep the extracted `bin`, `lib`, and `libexec` directories together.
@@ -172,7 +201,7 @@ segments. Use one sample ID per line in each population file.
 |---|---|---|
 | `--recode` file output | Deterministic BGZF VCF: `PREFIX.recode.vcf.gz` | Use `--recode-vcf` for uncompressed `PREFIX.recode.vcf` |
 | Input backend/index | Adaptive by format, workload, storage, and effective threads | Advanced diagnostics: `--input-backend stream\|plain\|indexed` |
-| Threads | v1.0.0 prefers physical cores and normally caps automatic selection at 128. | `--threads N` or `-t N` sets a CPU ceiling for the entire process tree |
+| Threads | v1.0.1 prefers physical cores and normally caps automatic selection at 128. | `--threads N` or `-t N` sets a CPU ceiling for the entire process tree |
 | Run log | `PREFIX.log` is written and terminal diagnostics remain enabled | `--log-file FILE` or `--no-log-file` |
 | Multiple outputs | Compatible analyses share one scan | List all required output parameters in one command |
 | Failed output | Scientific files are staged and published transactionally | No override; pre-existing destinations are preserved on failure |
