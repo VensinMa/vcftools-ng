@@ -57,74 +57,6 @@ We also checked unfiltered `--counts` on all 83,955,466 records across two
 157-sample files. Recoding and sample selection used 23,000 records per file.
 All [12 header comparisons](benchmarks/results/v101-20261227/header-regression.tsv) passed.
 
-### Earlier comparison of v0.14.3 and v1.0.0
-
-Median seconds for 230,000 records and 412 samples on two AMD EPYC 7A23
-processors. Counts use `--counts`. Recode applies seven filters and writes
-plain VCF. Each command ran six times with no explicit thread budget.
-
-| Input | v0.14.3 count | v1.0.0 count | v0.14.3 recode | v1.0.0 recode |
-| --- | ---: | ---: | ---: | ---: |
-| BGZF + TBI | 1.298 s | 0.112 s | 2.536 s | 0.791 s |
-| BCF + CSI | 1.622 s | 0.078 s | 2.200 s | 0.854 s |
-| Plain VCF | 0.478 s | 0.086 s | 1.259 s | 0.701 s |
-
-The v0.14.3 shared command starts Conda. The [three-way comparison](benchmarks/results/launch-20261227/upgrade/summary.tsv)
-also times the old binary directly and shows explicit thread settings.
-Each output was compared byte for byte with VCFtools 0.1.17 outside the timed
-interval. The [server report](benchmarks/results/launch-20261227/README.zh-CN.md) includes the
-11,230,392-record runs and the gap to each workload’s fastest manual setting.
-
-> **[Development performance baseline](docs/server-baseline.zh-CN.md)** (in Chinese)
->
-> Development comparisons use the same inputs and options on a dual-socket
-> AMD EPYC 7A23 server. We record each build’s automatic budget and compare
-> matching explicit requests. Historical timings and speedups below come
-> from the Intel Core i9-14900KF workstation.
-
-## Historical workstation benchmarks
-
-The following parameter families exist in Original VCFtools 0.1.17 and have
-real-data byte-comparison gates plus measured performance evidence.
-
-| Workload | Main compatible parameters | Representative measured result |
-|---|---|---:|
-| Site statistics in one scan | `--freq`, `--freq2`, `--counts`, `--missing-site`, `--site-depth`, `--site-mean-depth`, `--site-quality` | Six outputs: **38.68x / 46.11x** at 8/16 threads |
-| Individual and HWE statistics | `--depth`, `--missing-indv`, `--het`, `--hardy`, `--site-quality` | Individual outputs: **13.02x–21.17x** at 8/16 threads; five outputs together: **39.33x** at 16 threads |
-| Position and sample selection | `--positions`, `--exclude-positions`, `--keep`, `--remove`, `--indv`, `--remove-indv` | **8.17x–27.93x** at 32 threads on the locked 230k matrix |
-| Diversity and FST | `--site-pi`, `--window-pi`, `--window-pi-step`, `--TajimaD`, `--weir-fst-pop`, `--fst-window-size`, `--fst-window-step` | **20.15x–29.21x** at 32 threads for representative 230k window/site workloads |
-| LD and PCA | `--geno-r2` and LD controls; `--pca`, `--pca-no-norm` | Exact optimized kernels; gains are workload-dependent and PCA gains can be modest |
-| Filtering and recode | Common site, genotype, FILTER/INFO, interval, and sample filters with `--recode` | v0.14.2 full-data exact gate: **10.58x–80.28x** at 1–32 threads for indexed BGZF input and equivalent plain-VCF output |
-| Conversion and comparison | `--recode-bcf`; `--diff*` outputs | BCF conversion: **18.89x** at 16 threads; site discordance: **15.14x** |
-
-The population/selection figures are three-run medians. The v0.14.2
-complete-data recode figures are single-repeat release evidence over
-11,230,392 records; the 81-row v0.13.0/v0.14.1/v0.14.2 portable A/B passed
-complete-file exactness gates throughout.
-See [benchmark scope and methodology](docs/benchmark-workload-matrix.md) and
-the [v0.14.2 complete-data A/B evidence](benchmarks/results/full-unified-v0142-ab/README.md)
-before comparing results across different workloads.
-
-### Complete-data filtering and plain-VCF recode
-
-Speedup over retained VCFtools 0.1.17 goldens for the common filtering/recode
-workload (11,230,392 records):
-
-| Input | 1 thread | 8 threads | 16 threads | 28 threads | 32 threads |
-|---|---:|---:|---:|---:|---:|
-| BGZF VCF + TBI | 10.58x | 55.69x | 71.59x | 78.64x | 80.28x |
-| Plain VCF | 9.77x | 64.38x | 65.30x | 63.96x | 65.98x |
-| BCF adaptive stream | 3.52x | 19.79x | 37.16x | 43.90x | 38.54x |
-
-These v0.14.2 rows use `--recode-vcf` so the output container is equivalent
-to Original's uncompressed VCF. Original was not rerun: the denominator is
-the retained hash-validated v0.12.1 baseline for the identical input and
-filter command. Default BGZF output is much smaller but has a different
-compression cost; use the dedicated
-[SSD/HDD output tables](benchmarks/results/v0130-input-output-storage/README.md)
-for that comparison. Differences within 5% are treated as performance ties,
-never as permission for scientific-output differences.
-
 ## Install
 
 The portable Linux x86_64 archive runs after extraction. It targets glibc
@@ -301,8 +233,7 @@ rejected explicitly; they do not silently enter an incompatible fast kernel.
 | Byte/hash gates and the fixed test policy | [Benchmark and exactness workflow](docs/benchmark-workflow.md) |
 | Which benchmark supports which performance claim | [Representative workload matrix](docs/benchmark-workload-matrix.md) |
 | Complete multi-version and raw benchmark results | [Benchmark archive](benchmarks/README.md) |
-| v0.14.2 full-data A/B and exact-output gates | [v0.14.2 evidence](benchmarks/results/full-unified-v0142-ab/README.md) |
-| v0.14.3 strict CPU-budget design and fair 230k A/B | [v0.14.3 record](docs/versions/v0.14.3.md) |
+| Server hardware, thread budgets, and regression tests | [Development performance baseline](docs/server-baseline.zh-CN.md) (Chinese) |
 | Build from source and verification commands | [Build and verify](TECHNICAL_REFERENCE.md#build-from-source) |
 | Input/index scheduling and capability planning | [Adaptive input backends](docs/architecture/adaptive-input-backends.md) and [QueryPlan](docs/architecture/query-plan.md) |
 | How a release is tested, packaged, and published | [Release workflow](docs/release-workflow.md) |

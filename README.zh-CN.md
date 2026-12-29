@@ -50,65 +50,6 @@ CPU 列为默认档的中位占用率，100% 表示一个逻辑 CPU。内存列�
 重编码及样本筛选使用每个文件的 23,000 条子集，
 [12 组表头对照](benchmarks/results/v101-20261227/header-regression.tsv)均通过。
 
-### 历史对照 · v0.14.3 与 v1.0.0
-
-同一台双路 AMD EPYC 7A23，23 万条记录、412 个样本。计数使用 `--counts`，
-重编码经过七项过滤后输出普通 VCF。每组都省略 `--threads`，表内为六轮中位耗时。
-
-| 输入 | 旧版计数 | 新版计数 | 旧版重编码 | 新版重编码 |
-| --- | ---: | ---: | ---: | ---: |
-| BGZF + TBI | 1.298 s | 0.112 s | 2.536 s | 0.791 s |
-| BCF + CSI | 1.622 s | 0.078 s | 2.200 s | 0.854 s |
-| 普通 VCF | 0.478 s | 0.086 s | 1.259 s | 0.701 s |
-
-旧版为激活 Conda 的 v0.14.3 共享命令，新版为 v1.0.0 便携包。
-[分组明细](benchmarks/results/launch-20261227/upgrade/summary.tsv)另列跳过 Conda 启动的旧程序和手动线程结果。
-每次退出后都与 VCFtools 0.1.17 的结果逐字节比较。
-[服务器实测报告](benchmarks/results/launch-20261227/README.zh-CN.md)列出 1,123 万条记录的完整测试和默认参数与最快手动档的差距。
-
-> **[开发性能基线](docs/server-baseline.zh-CN.md)**
->
-> 开发版在同一台双路 AMD EPYC 7A23 服务器上使用相同输入和参数对比。
-> 默认模式记录各版实际分配，手动模式对比相同的请求值。下方历史耗时和加速比
-> 来自 Intel Core i9-14900KF 工作站。
-
-## 原工作站历史实测
-
-以下参数组均存在于 Original VCFtools 0.1.17，并且已经通过真实数据逐字节门禁
-和性能测试。
-
-| 工作负载 | 主要兼容参数 | 代表性实测结果 |
-|---|---|---:|
-| 一次扫描生成位点统计 | `--freq`、`--freq2`、`--counts`、`--missing-site`、`--site-depth`、`--site-mean-depth`、`--site-quality` | 六项同时输出：8/16 线程 **38.68x / 46.11x** |
-| 个体与 HWE 统计 | `--depth`、`--missing-indv`、`--het`、`--hardy`、`--site-quality` | 单项在 8/16 线程为 **13.02x–21.17x**；五项一次扫描在 16 线程为 **39.33x** |
-| 位点和样本选择 | `--positions`、`--exclude-positions`、`--keep`、`--remove`、`--indv`、`--remove-indv` | 固定 23 万位点矩阵在 32 线程为 **8.17x–27.93x** |
-| π、Tajima 与 FST | `--site-pi`、`--window-pi`、`--window-pi-step`、`--TajimaD`、`--weir-fst-pop`、FST 窗口参数 | 代表性 23 万位点任务在 32 线程为 **20.15x–29.21x** |
-| LD 与 PCA | `--geno-r2` 及其窗口参数、`--pca`、`--pca-no-norm` | 已有结果一致的专用内核；加速依赖数据，PCA 提升可能较小 |
-| 过滤并重编码 | 常用位点、基因型、FILTER/INFO、区间和样本过滤与 `--recode` | v0.14.2 完整数据、等价普通 VCF 输出：索引 BGZF 输入在 1–32 线程为 **10.58x–80.28x** |
-| 格式转换与差异比较 | `--recode-bcf` 和支持的 `--diff*` 输出 | BCF 转换在 16 线程为 **18.89x**；位点 discordance 为 **15.14x** |
-
-群体/选择结果是三次运行中位数；v0.14.2 完整数据重编码是 11,230,392 位点的
-单轮发布证据，v0.13.0/v0.14.1/v0.14.2 三版本共 81 行便携包 A/B 全部通过
-完整文件一致性门禁。不同工作负载之间不要直接外推，详细条件见
-[基准适用范围](docs/benchmark-workload-matrix.zh-CN.md)和
-[v0.14.2 完整数据 A/B 证据](benchmarks/results/full-unified-v0142-ab/README.zh-CN.md)。
-
-### 完整数据过滤并输出普通 VCF
-
-固定 11,230,392 位点工作负载相对 Original VCFtools 0.1.17 的加速倍率：
-
-| 输入 | 1 线程 | 8 线程 | 16 线程 | 28 线程 | 32 线程 |
-|---|---:|---:|---:|---:|---:|
-| BGZF VCF + TBI | 10.58x | 55.69x | 71.59x | 78.64x | 80.28x |
-| Plain VCF | 9.77x | 64.38x | 65.30x | 63.96x | 65.98x |
-| BCF 自适应流式路径 | 3.52x | 19.79x | 37.16x | 43.90x | 38.54x |
-
-此表是 v0.14.2 的 `--recode-vcf` 结果，因此输出容器与 Original 的未压缩
-VCF 等价。Original 没有重跑，倍率分母是相同输入和过滤命令下保留并经哈希
-验证的 v0.12.1 基线。默认 BGZF 输出占用空间小得多，但压缩成本不同；相关结果见
-[SSD/HDD 输出表](benchmarks/results/v0130-input-output-storage/README.md)。
-性能差异在 5% 以内视为基本持平，但科学输出始终必须完全一致。
-
 ## 安装
 
 Linux x86_64 便携包解压即用，要求 glibc 2.17 或更新版本，并已在干净的
@@ -269,8 +210,7 @@ BCF 即使已有 CSI，通常仍选择更快的流式路径；限制染色体/�
 | 逐字节/哈希门禁和固定测试制度 | [基准与一致性流程](docs/benchmark-workflow.md) |
 | 每项性能结论由哪个工作负载支持 | [代表性工作负载矩阵](docs/benchmark-workload-matrix.zh-CN.md) |
 | 多版本完整结果和原始基准记录 | [基准档案](benchmarks/README.md) |
-| v0.14.2 完整数据 A/B 与结果门禁 | [v0.14.2 证据](benchmarks/results/full-unified-v0142-ab/README.zh-CN.md) |
-| v0.14.3 严格 CPU 预算设计和公平 23 万 A/B | [v0.14.3 记录](docs/versions/v0.14.3.md) |
+| 服务器配置、线程预算与性能回归测试 | [开发性能基线](docs/server-baseline.zh-CN.md) |
 | 从源码构建和验证命令 | [构建与验证](TECHNICAL_REFERENCE.zh-CN.md#从源码构建) |
 | 输入/索引调度和 capability planner | [自适应输入后端](docs/architecture/adaptive-input-backends.md)和 [QueryPlan](docs/architecture/query-plan.md) |
 | Release 如何测试、打包与发布 | [发布流程](docs/release-workflow.md) |
