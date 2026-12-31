@@ -4,19 +4,24 @@
 
 Experimental high-performance, output-compatible successor to VCFtools 0.1.17.
 
-**[v1.0.1 — Preserve VCF Header Order](https://github.com/VensinMa/vcftools-ng/releases/tag/v1.0.1)**
+**[v1.0.2 — CPU Budgets and Parallel BGZF Scans](https://github.com/VensinMa/vcftools-ng/releases/tag/v1.0.2)**
 
-When you select samples with `--keep` or `--remove`, VCF output now
-preserves the order of `##FILTER` declarations. Affected v1.0.0 files in
-the regression set had two swapped header lines. Their variant rows and
-allele counts were already identical to VCFtools 0.1.17.
+Leave `--threads` unset to share CPUs automatically, or use `--threads N`
+to cap CPU use for the command and its children. For a lone job with the
+same available budget, both modes use the same rules to choose readers
+and shards. Eligible whole-file BGZF VCF scans can run in parallel without
+building an index.
 
-Leave `--threads` unset for automatic CPU sharing, or set `--threads N`
-to cap CPU use for the command and its children.
-[Release notes](docs/releases/v1.0.1.md) · [Technical record](docs/versions/v1.0.1.md) ·
-[Server results](benchmarks/results/v101-20261227/README.zh-CN.md) (Chinese)
+[Release notes](docs/releases/v1.0.2.md) · [Technical record](docs/versions/v1.0.2.md) ·
+[EPYC release report](benchmarks/results/v102-20261231/README.zh-CN.md) (Chinese)
 
-## v1.0.1 full-data validation
+The release report covers the 412-sample, 11,230,392-record recode across
+four input scenarios. The [thread survey](benchmarks/results/threads-20261229/README.zh-CN.md)
+and [count startup study](benchmarks/results/count-startup-20261231/README.zh-CN.md)
+used separate `1.0.2-dev` builds. Their results are archived under the
+original executable digests.
+
+## Previous release · v1.0.1 full-data validation
 
 The dual AMD EPYC 7A23 server has 96 cores and 192 logical CPUs. Seven filters
 retained 5,425,725 of 11,230,392 records for 412 samples. All 144 uncompressed
@@ -41,6 +46,8 @@ outside the timed interval.
 We also checked unfiltered `--counts` on all 83,955,466 records across two
 157-sample files. Recoding and sample selection used 23,000 records per file.
 All [12 header comparisons](benchmarks/results/v101-20261227/header-regression.tsv) passed.
+Since v1.0.1, VCF recodes with `--keep` or `--remove` preserve `##FILTER`
+declaration order from the text input.
 
 > **[Development performance baseline](docs/server-baseline.zh-CN.md)** (in Chinese)
 >
@@ -109,9 +116,11 @@ three-scenario/thread combinations byte-for-byte.
 
 The current implementation uses adaptive ordered input shards and a bounded,
 order-preserving pipeline. Plain VCF streams at 1–2 threads and uses aligned
-byte ranges at 3+ threads. Full-file BGZF recode streams at one thread, then
-reuses or builds an index at 2+ threads. Full-file BCF recode streams even
-when CSI exists; selective BGZF/BCF queries still reuse or build an index.
+byte ranges at 3+ threads. Full-file BGZF recode streams at one thread.
+From two threads, eligible scans can reuse a validated index or split
+a local BGZF file into block ranges. The general pipeline can still build
+an index when needed. Full-file BCF recode streams even when CSI exists.
+Selective BGZF/BCF queries can reuse or build an index.
 The indexed text path uses index counts to estimate the amount of plain VCF
 output. When available, the estimated record count and the number of samples
 give a target of 262,144 genotype cells per window, with the row estimate
@@ -214,19 +223,19 @@ for the fixed development, release-candidate, and full-data evidence policy.
 
 The portable Linux x86_64 archive is ready to run after extraction. `bin`
 contains only `vcftools-ng`; private bcftools support for automatic CSI
-construction is kept under `libexec`. The v1.0.1 archive bundles bcftools
+construction is kept under `libexec`. The v1.0.2 archive bundles bcftools
 1.24, HTSlib 1.24 and the required non-glibc runtime libraries.
 
 ```bash
-curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v1.0.1/vcftools-ng-v1.0.1-linux-x86_64.tar.gz
-curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v1.0.1/vcftools-ng-v1.0.1-linux-x86_64.tar.gz.sha256
-sha256sum -c vcftools-ng-v1.0.1-linux-x86_64.tar.gz.sha256
-tar -xzf vcftools-ng-v1.0.1-linux-x86_64.tar.gz
-./vcftools-ng-v1.0.1-linux-x86_64/bin/vcftools-ng --version
+curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v1.0.2/vcftools-ng-v1.0.2-linux-x86_64.tar.gz
+curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v1.0.2/vcftools-ng-v1.0.2-linux-x86_64.tar.gz.sha256
+sha256sum -c vcftools-ng-v1.0.2-linux-x86_64.tar.gz.sha256
+tar -xzf vcftools-ng-v1.0.2-linux-x86_64.tar.gz
+./vcftools-ng-v1.0.2-linux-x86_64/bin/vcftools-ng --version
 ```
 
-Archive SHA-256:
-`f2f84b331d3be6aff3cdf310bd9b41e3ccdb2b2614d5181abe00e8bb5c6d58fd`.
+Verify the archive against the [v1.0.2 SHA-256 file](https://github.com/VensinMa/vcftools-ng/releases/download/v1.0.2/vcftools-ng-v1.0.2-linux-x86_64.tar.gz.sha256)
+before extracting it.
 
 The archive requires Linux x86_64 with glibc 2.17 or newer. It is built on a
 CentOS 7-compatible manylinux2014 baseline and is tested in clean CentOS 7
@@ -255,11 +264,12 @@ the technical archive and do not compete with the current usage guidance.
 | [v0.14.2](docs/releases/v0.14.2.md) | Recovered portable BGZF/BCF performance and oversized Plain VCF efficiency | libdeflate 1.25; BCF-aware budget; mmap ≤8 GiB, aligned pread above it | Historical performance record |
 | [v0.14.3](docs/releases/v0.14.3.md) | Fixed CPU oversubscription across input and compression pools | Shared Linux process-tree CPU limit | Historical release |
 | [v1.0.0](docs/releases/v1.0.0.md) | Automatic CPU sharing, faster VCF and BCF reads | Full EPYC grid at automatic and explicit budgets | Historical release |
-| [v1.0.1](docs/releases/v1.0.1.md) | VCF header order when selecting samples | Full EPYC grid and SNP/INDEL checks | Recommended release |
+| [v1.0.1](docs/releases/v1.0.1.md) | VCF header order when selecting samples | Full EPYC grid and SNP/INDEL checks | Historical release |
+| [v1.0.2](docs/releases/v1.0.2.md) | Consistent reader planning and parallel BGZF scans | Automatic CPU sharing and explicit limits for the same workload | Recommended release |
 
 ### CPU budgets
 
-> **Source builds of 1.0.2-dev.** A single job with the same available
+> **v1.0.2.** A single job with the same available
 > budget now uses the same reader and shard sizing in both modes. Eligible
 > whole-file text recodes to plain VCF stop at 32 readers. Mapped VCF
 > counts below 256 MiB aim for 2 MiB per reader, with a limit of 8–48
@@ -277,10 +287,9 @@ the technical archive and do not compete with the current usage guidance.
 > spans two NUMA nodes, a wide pool can place output workers in proportion
 > to the cores reserved on each node. `BGZF text output CPU targets` logs
 > the planned capacity. Actual worker counts depend on the output volume.
-> The release settings below describe v1.0.1.
 > [Scheduling details](docs/architecture/adaptive-input-backends.md#reader-budgets-and-placement)
-> · [Server measurements](benchmarks/results/threads-20261229/README.zh-CN.md)
-> · [BGZF startup measurements](benchmarks/results/count-startup-20261231/README.zh-CN.md)
+> · [Prerelease thread measurements](benchmarks/results/threads-20261229/README.zh-CN.md)
+> · [Prerelease BGZF startup measurements](benchmarks/results/count-startup-20261231/README.zh-CN.md)
 
 `--threads N` or `-t N` sets a ceiling of N CPUs, subject to scheduler,
 affinity, cgroup and hardware limits. Linux checks the process's cgroup and
@@ -300,7 +309,7 @@ It stays within the inherited CPU mask. The log reports `compute fused` when
 the caller or reader performs the calculation. Complex genotypes and
 stateful operations retain the general processing path.
 
-Without `--threads`, v1.0.1 prefers physical cores on Linux
+Without `--threads`, v1.0.2 prefers physical cores on Linux
 and normally caps the budget at 128 logical CPUs.
 At startup it coordinates independent commands with the same effective UID,
 inherited CPU mask and available budget before `-t`. This includes commands
@@ -314,8 +323,9 @@ from different shells. No launcher or memory binding is involved.
 - A lone job too large for one node uses the fewest nodes that can accommodate
   it and splits its physical cores evenly, subject to the visible capacity of
   each node. For instance, a lone 64-thread job on two 48-core nodes normally
-  uses 32 cores on each. When other commands are present, keep allocations
-  together to leave room for the next job.
+  uses 32 cores on each. For eligible text recodes to plain VCF, the
+  allocator tries to keep 32 readers together on one node. When other
+  commands are present, it favors compact allocations.
 - Default jobs divide the physical cores left after fixed reservations. When
   this leaves a default job at or below two thirds of an equal share across
   all jobs, idle SMT siblings can supplement its budget up to that share.
@@ -375,20 +385,20 @@ from different shells. No launcher or memory binding is involved.
   `Reader affinity skips` counts failed or skipped
   attempts to apply a change, including external restrictions.
 
-v1.0.1 can automatically use all visible logical CPUs, up to
+v1.0.2 can automatically use all visible logical CPUs, up to
 192, only when all of the following conditions hold.
 
 - Linux startup coordination succeeds and this process is alone in its group.
 - The allocation covers the entire visible mask of 64–192 logical CPUs.
   Each visible core exposes both hardware threads (SMT2). A single socket
   also qualifies.
-- The input is an already indexed BGZF VCF on non-rotational storage.
+- The input is a regular BGZF VCF on non-rotational storage, with or without an index.
   Its compressed size is at least 64 MiB per visible logical CPU.
 - The automatic input backend can use its fused parser. The only analysis
   is `--counts` across all samples with no region restrictions or frequency,
   genotype or depth filters.
 
-The log records `Automatic SMT: large indexed counts` when this exception
+The log records `Automatic SMT: large BGZF counts` when this exception
 applies. Check `Effective threads` when comparing runs. The fastest setting
 depends on the host and workload.
 
@@ -411,9 +421,9 @@ depends on the host and workload.
 > **Storage-aware output recommendation**
 >
 > - On a high-performance SSD/NVMe server with ample free space, use
->   `--recode-vcf` when minimum wall time is the priority. It avoids output
->   compression and was the fastest release-gate path, at the cost of a much
->   larger uncompressed `.vcf` file.
+>   `--recode-vcf` if downstream tools require plain VCF. It avoids output
+>   compression but writes a larger file. Storage throughput and CPU
+>   availability affect which format finishes first.
 > - On a conventional or slower HDD server, use the default `--recode` (or the
 >   equivalent explicit `--recode-vcf-gz`) to write BGZF `.vcf.gz`. Prefer a
 >   BGZF-compressed input with a valid TBI/CSI index as well. Reducing both
@@ -659,17 +669,15 @@ Create a TBI after filtering when indexed downstream access is required:
 bcftools index --tbi --threads 24 subset.recode.vcf.gz
 ```
 
-BCF backend performance is workload-dependent: indexed regions are valuable
-for selective queries, while streaming is faster for a full-file
-filter/recode. v0.12.2 therefore treats indexing only as an adaptive
-acceleration technique. Plain VCF is never indexed; one-thread BGZF recode
-streams; multi-thread BGZF recode reuses or builds an index; full-file BCF
-recode streams even when CSI exists; and selective BGZF/BCF queries reuse or
-build an index. Compact full-scan statistics reuse an existing index from
-four threads but do not build a one-use index. Existing sidecars are never
-overwritten. `--input-backend stream|indexed` remains an advanced override,
-and `--bcftools FILE` selects the executable used when adaptive CSI
-construction is profitable.
+The automatic backend chooses an access method for each workload.
+Plain VCF uses no index. With two or more threads, eligible BGZF VCF
+recodes and site statistics can split a local file at block boundaries
+when it has no index. A full BCF recode streams even with a CSI.
+Selective BGZF/BCF queries can reuse or build an index. Compact statistics
+in the general pipeline can reuse a valid index from four threads.
+Existing sidecars are never overwritten. The advanced options
+`--input-backend stream` and `--input-backend indexed` override this policy.
+Use `--bcftools FILE` to select the executable for automatic CSI construction.
 
 **Historical benchmarks on the Intel Core i9-14900KF workstation**
 
@@ -847,8 +855,9 @@ validated independently. A valid sidecar is always preserved; if only
 unusable or stale sidecars exist, automatic mode warns and falls back instead
 of overwriting user files.
 
-The input architecture, remaining ordered-BGZF work, and 1–32-thread
-development gate are documented here:
+The [current release report](benchmarks/results/v102-20261231/README.zh-CN.md)
+covers the EPYC host. The input architecture and earlier development
+benchmarks have separate records.
 
 - [Adaptive input backend design](docs/architecture/adaptive-input-backends.md)
 - [Input backend benchmark driver](benchmarks/run-input-backend-matrix.sh)

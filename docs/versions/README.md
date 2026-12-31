@@ -14,7 +14,12 @@ development version.
   FILTER/INFO/FT annotations.
 - Current sample-selection and allele-count coverage includes two
   157-sample inputs. See [v1.0.1](v1.0.1.md) for the full-count and
-  subset workloads.
+  subset workloads. The [v1.0.2 record](v1.0.2.md) links the separate
+  prerelease count checks, one high-thread run per input.
+- The [v1.0.2 release matrix](../../benchmarks/results/v102-20261231/README.zh-CN.md)
+  uses the full 11,230,392-record, 412-sample input on the EPYC server.
+  Keep the measurements for each prerelease executable under its own
+  build digest.
 - Historical GATK fixture, archived starting with v1.0.1: `tests/fixtures/osmanthus205.gatk.23chr_1k`, containing 23,000
   records and all 205 samples from an independent GATK callset. Its source,
   artifact, and Original-oracle hashes are locked in the fixture provenance
@@ -100,6 +105,8 @@ measurements are mandatory in the same benchmark report.
   `docs/versions/v0.14.2.md`
 - v0.14.3 strict CPU-budget correction:
   `docs/versions/v0.14.3.md`
+- v1.0.2 automatic and explicit CPU budgets, BGZF block scans and count startup
+  [technical record](v1.0.2.md) · [release notes](../releases/v1.0.2.md)
 - New-version template: `docs/versions/TEMPLATE.md`
 - Raw timing files: `benchmarks/results/*.time.txt`
 - Detailed benchmark narrative: `benchmarks/README.md`

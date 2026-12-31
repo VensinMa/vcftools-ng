@@ -35,6 +35,13 @@ Run only after explicit release authorization:
 3. Plain VCF;
 4. BCF using the default adaptive policy.
 
+The [v1.0.2 driver](../benchmarks/run-release-v102.py) checks the new
+archive and the previous input locks. For the BGZF automatic-CSI scenario,
+start with no input sidecar on each trial. The automatic backend can split
+BGZF blocks directly, so record whether an index was built. The portable
+smoke test exercises both an independent scan and a selective query that
+builds CSI.
+
 The [v1.0.1 driver](../benchmarks/run-release-v101.py) uses the same four
 scenarios with independent locks for the new archive. Use
 [the original v1 driver](../benchmarks/run-release-v1.py) to verify v1.0.0. The historical v0.14.1

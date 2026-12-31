@@ -1,0 +1,80 @@
+{
+  "version": "1.0.2",
+  "runner": "9db55b2d8d669a357c287b46619bfde201a092a260223d365dc5ef9430cc35c3",
+  "locks": "120ded233b8cb4de86534a47919a1af050ae8ba9014f22bb23ac7c59473ac15f",
+  "history": "a38560785b9be512d2e77a00a3a3e4d2a74ec2ed62a5f7cc8951dbbc42e05588",
+  "package": {
+    "launcher": "ee206a2040a1a4531b7aed386da992056fb9adbc982324c227b69b2a9fa35dca",
+    "binary": "3af417f4220505164d75bc50f8704c035e5135b02247f53f7adc946964bf4726",
+    "helper": "b3c540dc25a29f7c5e8ee4eb0cf95a676ede7dbbf96a97b74560130a9471bfbf"
+  },
+  "cpu_count": 192,
+  "original": [
+    "--min-alleles",
+    "2",
+    "--max-alleles",
+    "2",
+    "--minGQ",
+    "10",
+    "--minQ",
+    "30",
+    "--min-meanDP",
+    "7",
+    "--max-missing",
+    "0.9",
+    "--maf",
+    "0.1",
+    "--recode",
+    "--recode-INFO-all",
+    "--stdout"
+  ],
+  "candidate": [
+    "--min-alleles",
+    "2",
+    "--max-alleles",
+    "2",
+    "--minGQ",
+    "10",
+    "--minQ",
+    "30",
+    "--min-meanDP",
+    "7",
+    "--max-missing",
+    "0.9",
+    "--maf",
+    "0.1",
+    "--recode-vcf",
+    "--recode-INFO-all",
+    "--no-log-file"
+  ],
+  "commands": {
+    "bgzf": "--gzvcf",
+    "plain": "--vcf",
+    "bcf": "--bcf"
+  },
+  "scenarios": {
+    "bgzf_tbi": "bgzf",
+    "bgzf_auto_csi": "bgzf",
+    "plain_vcf": "plain",
+    "bcf": "bcf"
+  },
+  "threads": [
+    "auto",
+    "1",
+    "2",
+    "4",
+    "8",
+    "16",
+    "32",
+    "48",
+    "64",
+    "96",
+    "128",
+    "192"
+  ],
+  "sites": 11230392,
+  "kept": 5425725,
+  "scratch": "tmpfs",
+  "timing": "monotonic_ns through wait4. Includes automatic CSI when used. Hash, byte comparison and copying to retained storage are outside timing.",
+  "gate_only": true
+}

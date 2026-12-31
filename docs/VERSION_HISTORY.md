@@ -36,6 +36,19 @@ benchmark; workloads differ between rows. Consult the per-version page before
 comparing versions directly. v0.9.0 also reran the six-output sample workload
 at 3.11/3.13 seconds for 8/16 threads.
 
+## v1.0.2
+
+[Release notes](releases/v1.0.2.md) · [Technical record](versions/v1.0.2.md) · [Release measurements](../benchmarks/results/v102-20261231/README.zh-CN.md)
+
+For a single job with the same CPU budget, default and explicit thread
+settings now use the same rules for sizing readers and shards. Eligible
+local BGZF VCF scans can run in parallel without building an index.
+Large count jobs can spread decoder startup across SMT siblings. The
+release report covers four inputs for the 11,230,392-record, 412-sample
+recode. The [thread survey](../benchmarks/results/threads-20261229/README.zh-CN.md)
+and [count startup study](../benchmarks/results/count-startup-20261231/README.zh-CN.md)
+retain their original measurements from two prerelease builds.
+
 ## v1.0.1
 
 [Release notes](releases/v1.0.1.md) · [Technical record](versions/v1.0.1.md) · [Server measurements](../benchmarks/results/v101-20261227/README.zh-CN.md)

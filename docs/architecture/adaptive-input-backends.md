@@ -7,8 +7,9 @@ in v0.11.3 for Plain VCF and indexed BGZF VCF; the same direct text kernel
 extended to the seven-filter VCF-recode workload in v0.13.0. v0.14.1 shares
 the strict stream-resource planner, failure propagation,
 cancellation, reusable worker scratch, and parsed-record layout across the
-eligible text paths. The v1.0.2 development build adds ordered BGZF block
-ranges for eligible full scans and aligns automatic and explicit CPU budgets.
+eligible text paths. v1.0.2 adds ordered BGZF block ranges for eligible
+full scans. A single job with the same available CPU budget uses the same
+reader and shard sizing rules with automatic and explicit settings.
 
 Reference reviewed: `VensinMa/vcf2phylip` commit
 `3a1d3ab24af2334bfa6bb61d5c3faaf45d5c4625`.
@@ -180,7 +181,7 @@ file order. Otherwise the ordered BGZF backend is used.
 
 ### Adaptive CSI/TBI policy
 
-The current development build chooses an access method from the input
+v1.0.2 chooses an access method from the input
 format, requested selection, outputs, available CPUs, and sidecar status.
 
 | Input/workload | Default decision |
@@ -506,7 +507,7 @@ ceiling within inherited affinity, scheduler and cgroup limits.
 
 Large local BGZF counts have a short startup phase on Linux. When a job
 starts alone, uses all 64–192 visible logical CPUs in complete SMT pairs
-and has at least four block ranges per reader, each reader initially uses
+and averages at least four block ranges per reader, each reader starts on
 a separate logical CPU. It opens its decoder and processes up to three
 ranges there. Before claiming a fourth range it returns to the job's CPU
 set. An updated reservation takes precedence, and a reader skips a change
@@ -633,35 +634,26 @@ throughput gain.
     restoring the v0.14.2 CPU oversubscription bug.
 12. Build one immutable capability/query plan for field requirements, fused
     eligibility, fallback reason, and logging.
-13. **Implemented in v1.0.2 development:** ordered BGZF block ranges for
+13. **v1.0.2** adds ordered BGZF block ranges for
     fused scans, with shared reader sizing for equivalent CPU budgets.
 14. Profile adaptive batches, analysis lanes, LD cache blocking, SIMD, and
     further ordered-commit work before implementation.
 
-For every scientific-output step, VCFtools 0.1.17 remains the oracle. Routine
-development starts with generated fixtures and the two real 23k fixtures.
-The 230k input is used for stabilized performance A/B; the 2.3-million-record
-subset is an 8/16-thread late exact gate. Local scaling stops at the machine's
-32 available CPUs. The complete 11.23-million-record benchmark is reserved
-for a later final-stage gate after explicit approval.
-
 ## Benchmark matrix
 
-Primary performance input cases:
+The [v1.0.2 release report](../../benchmarks/results/v102-20261231/README.zh-CN.md)
+covers all 11,230,392 records for 412 samples on the dual EPYC server.
+The [release driver](../../benchmarks/run-release-v102.py) compares complete
+uncompressed VCF outputs against VCFtools 0.1.17 after the same seven
+filters. The four inputs are BGZF VCF with TBI, the same BGZF file
+starting without an index, plain VCF and BCF. Each scenario includes the
+default and explicit CPU budgets of 1, 2, 4, 8, 16, 32, 48, 64, 96, 128
+and 192. Requested and effective CPU budgets are recorded separately.
 
-- BGZF VCF with TBI;
-- the same BGZF bytes through a path with no index;
-- uncompressed VCF;
-
-BCF remains in compatibility and release gates, but is not the primary target
-for text-parser optimization.
-
-Each report contains original VCFtools 0.1.17, vcftools-ng at every requested
-thread count, wall/user/system time, CPU percentage, maximum RSS, speedup,
-record count, byte-comparison status, selected backend, effective stage
-concurrency, storage type, cold/warm cache state, and repetitions.
-
-Early performance A/B uses `1,8,16,32`; stabilized planner scaling uses
-`1,2,4,8,12,16,24,28,32`, bounded by process CPU affinity. Original and its
-golden artifacts are reused during development rather than rerun for every
-candidate.
+For development, the 230,000-record and 2,300,000-record subsets support
+shorter comparisons. Two prerelease studies also used the full input.
+The [thread survey](../../benchmarks/results/threads-20261229/README.zh-CN.md)
+used build `a90a394a`. The [decoder startup study](../../benchmarks/results/count-startup-20261231/README.zh-CN.md)
+used build `a1fad96b` and retained the earlier build as its control.
+See the [version record](../versions/v1.0.2.md) for the scope of each
+measurement.

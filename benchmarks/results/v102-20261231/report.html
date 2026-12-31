@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>vcftools-ng 1.0.2 · EPYC 性能与一致性</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#192e3d;background:#f5f7fa;font:15px/1.6 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1190px;padding:35px 4vw 70px;margin:auto}header{display:flex;justify-content:space-between;align-items:center;gap:20px}
+h1{font-size:clamp(24px,3.2vw,36px);letter-spacing:-.035em;margin:0;font-weight:710}
+h2{font-size:19px;margin:0}small,.dim,p{color:#506579}p{margin:6px 0 18px}strong,b{font-weight:660}
+.eyebrow{color:#156767;font-size:13px;letter-spacing:.11em;font-weight:720}
+nav,.filters,.controls,.keys{display:flex;gap:8px;align-items:center;flex-wrap:wrap}nav{margin:24px 0 17px}
+button,select{cursor:pointer;background:white;border:1px solid #d3dfe8;border-radius:7px;padding:8px 13px;color:#233b50;font:inherit}
+button[aria-pressed=true]{color:white;background:#123f58;border-color:#123f58}
+button:hover,select:hover{border-color:#007866}button:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #e6a42f}
+section{padding:24px 26px;background:white;border-radius:14px;border:1px solid #dbe4ea}
+#highlights{display:flex;gap:14px;flex-wrap:wrap;margin-bottom:22px}
+#highlights:empty{display:none}
+.stat{flex:1 1 180px;border-left:3px solid #91b8c1;padding:0 12px;font-size:14px;color:#506579}
+.stat b{display:block;color:#143f52;font-size:23px;line-height:1.35}.stat:nth-child(2){border-color:#087e76}
+.filters{justify-content:space-between;margin:4px 0 18px}.controls{gap:12px}
+label{font-size:14px;color:#506579}select{padding:6px;margin-left:5px}
+.keys{gap:18px;font-size:13px;color:#3d5666}.keys span:before{content:"";display:inline-block;width:12px;height:9px;border-radius:2px;margin-right:5px}
+.keys span:first-child:before,.old{background:#99adbf}.keys span:nth-child(2):before,.new{background:#087e76}
+.grid{display:grid;grid-template-columns:minmax(255px,1.7fr) minmax(110px,1.5fr) 1fr 1fr .8fr;gap:12px;align-items:center}
+.head{font-size:13px;color:#4c6575;background:#f2f6f9;padding:10px 12px;border-radius:7px}
+details{border-bottom:1px solid #ecf0f3}summary{cursor:pointer;list-style:none;padding:12px}summary::-webkit-details-marker{display:none}
+summary:hover,details[open] summary{background:#f5fafb}summary .name:before{display:inline-block;content:"+";width:20px;color:#087e76;font-weight:700}
+details[open] summary .name:before{content:"−"}.num{text-align:right;white-space:nowrap}
+.bar{width:100%;display:grid;gap:4px}.bar i{min-width:1px;height:7px;border-radius:0 3px 3px 0}
+.good{color:#006a51}.slow{color:#a64526}.even{color:#556779}.extra{background:#f8fafb;padding:14px 20px;font-size:13px;overflow-wrap:anywhere}
+#foot{margin-top:16px;font-size:13px;color:#53697a}.tiny{font-size:13px;color:#577080}
+#tag{color:#006a51;border:1px solid #bfded4;background:#e6f5ef;border-radius:8px;padding:7px 12px;white-space:nowrap}
+@media(max-width:820px){main{padding:20px 12px}header{flex-wrap:wrap;gap:6px}section{padding:17px 12px}.grid{grid-template-columns:1.15fr 1fr 1fr;gap:5px}
+.grid .name,.grid .bar{grid-column:1/-1}.grid .bar{margin:5px 0}.head span:nth-child(-n+2){display:none}.grid span:nth-child(3){text-align:left}
+summary{padding:13px 9px}button{font-size:14px;padding:6px 8px}.keys{display:none}.controls{gap:6px}.num{font-size:14px}}
+</style>
+<main><header><div><div class="eyebrow">VCFTOOLS-NG · 1.0.2</div><h1>服务器性能与结果验证</h1>
+<div class="dim">双路 AMD EPYC 7A23 · 96 核 · 192 个逻辑 CPU</div></div><span id="tag"></span></header>
+<nav id="tabs" aria-label="对比项目"></nav>
+<section><h2 id="heading"></h2><p id="note"></p><div id="highlights"></div>
+<div class="filters"><div class="controls"><label id="groupLabel">场景<select id="group"></select></label>
+<label>指标<select id="metric"><option value="m">中位耗时</option><option value="p">P90 耗时</option>
+<option value="t">每秒记录数</option><option value="c">CPU 总时间</option></select></label></div>
+<div class="keys"><span id="old"></span><span id="new"></span></div></div>
+<div id="chart" aria-live="polite"></div>
+<div id="foot"></div></section>
+<p class="tiny">选择行可查看实际 CPU 预算与每轮耗时。变化率按右列相对左列计算，绝对变化小于 5% 用灰色标出。
+P90 采用最近秩，样本少于 10 次时等于最大值。速度差异不影响逐字节一致性标准。</p></main>
+<script>
+"use strict";
+const tabs=[{"id":"full","name":"全量验收","note":"首轮验收，每档仅一次，后续重复未计入。便携版扫描 11,230,392 条，保留 5,425,725 条。每组与同一输入下最快的手动档比较。输出写入内存文件系统，计时包含按需建索引。展开可见分片和各轮建索引时间。","rows":[{"name":"默认","group":"BGZF + TBI","key":"auto","ref":3551.187016,"index_times":[],"readers":"32","shards":"17670","candidate":{"m":32.514396,"p":32.514396,"c":393.805566,"t":345398,"r":1,"count":1,"mad":0.0,"settings":"96","series":[32.514396]},"backend":"fast-filter-recode-indexed-bgzf","index":"TBI","rss":560316,"cpu":1211.17},{"name":"1 线程","group":"BGZF + TBI","key":"1","ref":3551.187016,"index_times":[],"readers":"1","shards":"1","candidate":{"m":286.617368,"p":286.617368,"c":286.059201,"t":39183,"r":1,"count":1,"mad":0.0,"settings":"1","series":[286.617368]},"backend":"fast-filter-recode-bgzf","index":"-","rss":29292,"cpu":99.81},{"name":"2 线程","group":"BGZF + TBI","key":"2","ref":3551.187016,"index_times":[],"readers":"2","shards":"17670","candidate":{"m":190.37655,"p":190.37655,"c":377.30876,"t":58990,"r":1,"count":1,"mad":0.0,"settings":"2","series":[190.37655]},"backend":"fast-filter-recode-indexed-bgzf","index":"TBI","rss":90492,"cpu":198.19},{"name":"4 线程","group":"BGZF + TBI","key":"4","ref":3551.187016,"index_times":[],"readers":"4","shards":"17670","candidate":{"m":97.950014,"p":97.950014,"c":377.591696,"t":114654,"r":1,"count":1,"mad":0.0,"settings":"4","series":[97.950014]},"backend":"fast-filter-recode-indexed-bgzf","index":"TBI","rss":165624,"cpu":385.49},{"name":"8 线程","group":"BGZF + TBI","key":"8","ref":3551.187016,"index_times":[],"readers":"8","shards":"17670","candidate":{"m":49.539204,"p":49.539204,"c":379.064164,"t":226697,"r":1,"count":1,"mad":0.0,"settings":"8","series":[49.539204]},"backend":"fast-filter-recode-indexed-bgzf","index":"TBI","rss":258076,"cpu":765.18},{"name":"16 线程","group":"BGZF + TBI","key":"16","ref":3551.187016,"index_times":[],"readers":"16","shards":"17670","candidate":{"m":29.783234,"p":29.783234,"c":385.691549,"t":377071,"r":1,"count":1,"mad":0.0,"settings":"16","series":[29.783234]},"backend":"fast-filter-recode-indexed-bgzf","index":"TBI","rss":348428,"cpu":1295.0},{"name":"32 线程","group":"BGZF + TBI","key":"32","ref":3551.187016,"index_times":[],"readers":"32","shards":"17670","candidate":{"m":29.780775,"p":29.780775,"c":391.14262099999996,"t":377102,"r":1,"count":1,"mad":0.0,"settings":"32","series":[29.780775]},"backend":"fast-filter-recode-indexed-bgzf","index":"TBI","rss":557880,"cpu":1313.41},{"name":"48 线程","group":"BGZF + TBI","key":"48","ref":3551.187016,"index_times":[],"readers":"32","shards":"17670","candidate":{"m":29.636499,"p":29.636499,"c":391.437445,"t":378938,"r":1,"count":1,"mad":0.0,"settings":"48","series":[29.636499]},"backend":"fast-filter-recode-indexed-bgzf","index":"TBI","rss":579176,"cpu":1320.8},{"name":"64 线程","group":"BGZF + TBI","key":"64","ref":3551.187016,"index_times":[],"readers":"32","shards":"17670","candidate":{"m":29.605636,"p":29.605636,"c":390.33391199999994,"t":379333,"r":1,"count":1,"mad":0.0,"settings":"64","series":[29.605636]},"backend":"fast-filter-recode-indexed-bgzf","index":"TBI","rss":559868,"cpu":1318.44},{"name":"96 线程","group":"BGZF + TBI","key":"96","ref":3551.187016,"index_times":[],"readers":"32","shards":"17670","candidate":{"m":29.589775,"p":29.589775,"c":389.47893,"t":379536,"r":1,"count":1,"mad":0.0,"settings":"96","series":[29.589775]},"backend":"fast-filter-recode-indexed-bgzf","index":"TBI","rss":566524,"cpu":1316.26},{"name":"128 线程","group":"BGZF + TBI","key":"128","ref":3551.187016,"index_times":[],"readers":"32","shards":"17670","candidate":{"m":29.240843,"p":29.240843,"c":389.51072,"t":384065,"r":1,"count":1,"mad":0.0,"settings":"128","series":[29.240843]},"backend":"fast-filter-recode-indexed-bgzf","index":"TBI","rss":554444,"cpu":1332.08},{"name":"192 线程","group":"BGZF + TBI","key":"192","ref":3551.187016,"index_times":[],"readers":"32","shards":"17670","candidate":{"m":29.725769,"p":29.725769,"c":391.05350899999996,"t":377800,"r":1,"count":1,"mad":0.0,"settings":"192","series":[29.725769]},"backend":"fast-filter-recode-indexed-bgzf","index":"TBI","rss":549708,"cpu":1315.54},{"name":"默认","group":"BGZF 初始无索引","key":"auto","ref":3551.187016,"index_times":[],"readers":"32","shards":"17109","candidate":{"m":29.946147,"p":29.946147,"c":286.391049,"t":375020,"r":1,"count":1,"mad":0.0,"settings":"96","series":[29.946147]},"backend":"fast-filter-recode-bgzf-blocks","index":"-","rss":656044,"cpu":956.35},{"name":"1 线程","group":"BGZF 初始无索引","key":"1","ref":3551.187016,"index_times":[],"readers":"1","shards":"1","candidate":{"m":285.637849,"p":285.637849,"c":285.072265,"t":39317,"r":1,"count":1,"mad":0.0,"settings":"1","series":[285.637849]},"backend":"fast-filter-recode-bgzf","index":"-","rss":29292,"cpu":99.8},{"name":"2 线程","group":"BGZF 初始无索引","key":"2","ref":3551.187016,"index_times":[],"readers":"2","shards":"17109","candidate":{"m":137.357387,"p":137.357387,"c":271.99607399999996,"t":81760,"r":1,"count":1,"mad":0.0,"settings":"2","series":[137.357387]},"backend":"fast-filter-recode-bgzf-blocks","index":"-","rss":46356,"cpu":198.02},{"name":"4 线程","group":"BGZF 初始无索引","key":"4","ref":3551.187016,"index_times":[],"readers":"4","shards":"17109","candidate":{"m":71.459172,"p":71.459172,"c":275.73335299999997,"t":157158,"r":1,"count":1,"mad":0.0,"settings":"4","series":[71.459172]},"backend":"fast-filter-recode-bgzf-blocks","index":"-","rss":72728,"cpu":385.86},{"name":"8 线程","group":"BGZF 初始无索引","key":"8","ref":3551.187016,"index_times":[],"readers":"8","shards":"17109","candidate":{"m":35.666986,"p":35.666986,"c":274.47200499999997,"t":314868,"r":1,"count":1,"mad":0.0,"settings":"8","series":[35.666986]},"backend":"fast-filter-recode-bgzf-blocks","index":"-","rss":132360,"cpu":769.54},{"name":"16 线程","group":"BGZF 初始无索引","key":"16","ref":3551.187016,"index_times":[],"readers":"16","shards":"17109","candidate":{"m":28.682387,"p":28.682387,"c":281.076765,"t":391543,"r":1,"count":1,"mad":0.0,"settings":"16","series":[28.682387]},"backend":"fast-filter-recode-bgzf-blocks","index":"-","rss":244872,"cpu":979.96},{"name":"32 线程","group":"BGZF 初始无索引","key":"32","ref":3551.187016,"index_times":[],"readers":"32","shards":"17109","candidate":{"m":29.665449,"p":29.665449,"c":286.601381,"t":378568,"r":1,"count":1,"mad":0.0,"settings":"32","series":[29.665449]},"backend":"fast-filter-recode-bgzf-blocks","index":"-","rss":472864,"cpu":966.11},{"name":"48 线程","group":"BGZF 初始无索引","key":"48","ref":3551.187016,"index_times":[],"readers":"32","shards":"17109","candidate":{"m":29.855892,"p":29.855892,"c":285.668336,"t":376153,"r":1,"count":1,"mad":0.0,"settings":"48","series":[29.855892]},"backend":"fast-filter-recode-bgzf-blocks","index":"-","rss":659832,"cpu":956.82},{"name":"64 线程","group":"BGZF 初始无索引","key":"64","ref":3551.187016,"index_times":[],"readers":"32","shards":"17109","candidate":{"m":29.407992,"p":29.407992,"c":284.95566099999996,"t":381882,"r":1,"count":1,"mad":0.0,"settings":"64","series":[29.407992]},"backend":"fast-filter-recode-bgzf-blocks","index":"-","rss":556572,"cpu":968.97},{"name":"96 线程","group":"BGZF 初始无索引","key":"96","ref":3551.187016,"index_times":[],"readers":"32","shards":"17109","candidate":{"m":30.384898,"p":30.384898,"c":287.145117,"t":369604,"r":1,"count":1,"mad":0.0,"settings":"96","series":[30.384898]},"backend":"fast-filter-recode-bgzf-blocks","index":"-","rss":637312,"cpu":945.03},{"name":"128 线程","group":"BGZF 初始无索引","key":"128","ref":3551.187016,"index_times":[],"readers":"32","shards":"17109","candidate":{"m":29.54984,"p":29.54984,"c":286.81874,"t":380049,"r":1,"count":1,"mad":0.0,"settings":"128","series":[29.54984]},"backend":"fast-filter-recode-bgzf-blocks","index":"-","rss":624712,"cpu":970.63},{"name":"192 线程","group":"BGZF 初始无索引","key":"192","ref":3551.187016,"index_times":[],"readers":"32","shards":"17109","candidate":{"m":29.892414,"p":29.892414,"c":284.85557700000004,"t":375694,"r":1,"count":1,"mad":0.0,"settings":"192","series":[29.892414]},"backend":"fast-filter-recode-bgzf-blocks","index":"-","rss":655972,"cpu":952.94},{"name":"默认","group":"普通 VCF","key":"auto","ref":3295.737928,"index_times":[],"readers":"32","shards":"14653","candidate":{"m":32.322791,"p":32.322791,"c":250.443804,"t":347445,"r":1,"count":1,"mad":0.0,"settings":"96","series":[32.322791]},"backend":"fast-filter-recode-plain","index":"-","rss":632576,"cpu":774.82},{"name":"1 线程","group":"普通 VCF","key":"1","ref":3295.737928,"index_times":[],"readers":"1","shards":"1832","candidate":{"m":271.850904,"p":271.850904,"c":243.639419,"t":41311,"r":1,"count":1,"mad":0.0,"settings":"1","series":[271.850904]},"backend":"fast-filter-recode-plain","index":"-","rss":171068,"cpu":89.62},{"name":"2 线程","group":"普通 VCF","key":"2","ref":3295.737928,"index_times":[],"readers":"2","shards":"1832","candidate":{"m":137.716792,"p":137.716792,"c":248.889039,"t":81547,"r":1,"count":1,"mad":0.0,"settings":"2","series":[137.716792]},"backend":"fast-filter-recode-plain","index":"-","rss":296636,"cpu":180.73},{"name":"4 线程","group":"普通 VCF","key":"4","ref":3295.737928,"index_times":[],"readers":"4","shards":"1832","candidate":{"m":72.554606,"p":72.554606,"c":251.082896,"t":154785,"r":1,"count":1,"mad":0.0,"settings":"4","series":[72.554606]},"backend":"fast-filter-recode-plain","index":"-","rss":597876,"cpu":346.06},{"name":"8 线程","group":"普通 VCF","key":"8","ref":3295.737928,"index_times":[],"readers":"8","shards":"3664","candidate":{"m":35.556658,"p":35.556658,"c":253.56387,"t":315845,"r":1,"count":1,"mad":0.0,"settings":"8","series":[35.556658]},"backend":"fast-filter-recode-plain","index":"-","rss":947420,"cpu":713.13},{"name":"16 线程","group":"普通 VCF","key":"16","ref":3295.737928,"index_times":[],"readers":"16","shards":"7327","candidate":{"m":32.53796,"p":32.53796,"c":248.720501,"t":345147,"r":1,"count":1,"mad":0.0,"settings":"16","series":[32.53796]},"backend":"fast-filter-recode-plain","index":"-","rss":633940,"cpu":764.4},{"name":"32 线程","group":"普通 VCF","key":"32","ref":3295.737928,"index_times":[],"readers":"32","shards":"14653","candidate":{"m":31.804576,"p":31.804576,"c":246.24147800000003,"t":353106,"r":1,"count":1,"mad":0.0,"settings":"32","series":[31.804576]},"backend":"fast-filter-recode-plain","index":"-","rss":639200,"cpu":774.23},{"name":"48 线程","group":"普通 VCF","key":"48","ref":3295.737928,"index_times":[],"readers":"32","shards":"14653","candidate":{"m":32.127173,"p":32.127173,"c":246.87500999999997,"t":349561,"r":1,"count":1,"mad":0.0,"settings":"48","series":[32.127173]},"backend":"fast-filter-recode-plain","index":"-","rss":630488,"cpu":768.43},{"name":"64 线程","group":"普通 VCF","key":"64","ref":3295.737928,"index_times":[],"readers":"32","shards":"14653","candidate":{"m":31.928446,"p":31.928446,"c":248.361401,"t":351736,"r":1,"count":1,"mad":0.0,"settings":"64","series":[31.928446]},"backend":"fast-filter-recode-plain","index":"-","rss":634364,"cpu":777.87},{"name":"96 线程","group":"普通 VCF","key":"96","ref":3295.737928,"index_times":[],"readers":"32","shards":"14653","candidate":{"m":32.403195,"p":32.403195,"c":246.513519,"t":346583,"r":1,"count":1,"mad":0.0,"settings":"96","series":[32.403195]},"backend":"fast-filter-recode-plain","index":"-","rss":637068,"cpu":760.77},{"name":"128 线程","group":"普通 VCF","key":"128","ref":3295.737928,"index_times":[],"readers":"32","shards":"14653","candidate":{"m":31.756357,"p":31.756357,"c":247.33850999999999,"t":353642,"r":1,"count":1,"mad":0.0,"settings":"128","series":[31.756357]},"backend":"fast-filter-recode-plain","index":"-","rss":633488,"cpu":778.86},{"name":"192 线程","group":"普通 VCF","key":"192","ref":3295.737928,"index_times":[],"readers":"32","shards":"14653","candidate":{"m":31.991582,"p":31.991582,"c":246.434911,"t":351042,"r":1,"count":1,"mad":0.0,"settings":"192","series":[31.991582]},"backend":"fast-filter-recode-plain","index":"-","rss":637504,"cpu":770.31},{"name":"默认","group":"BCF","key":"auto","ref":3192.172755,"index_times":[],"readers":"1","shards":"0","candidate":{"m":34.794029,"p":34.794029,"c":573.002421,"t":322768,"r":1,"count":1,"mad":0.0,"settings":"96","series":[34.794029]},"backend":"stream","index":"-","rss":136128,"cpu":1646.84},{"name":"1 线程","group":"BCF","key":"1","ref":3192.172755,"index_times":[],"readers":"1","shards":"0","candidate":{"m":522.843165,"p":522.843165,"c":520.565893,"t":21479,"r":1,"count":1,"mad":0.0,"settings":"1","series":[522.843165]},"backend":"stream","index":"-","rss":65096,"cpu":99.56},{"name":"2 线程","group":"BCF","key":"2","ref":3192.172755,"index_times":[],"readers":"1","shards":"0","candidate":{"m":332.061384,"p":332.061384,"c":517.915484,"t":33820,"r":1,"count":1,"mad":0.0,"settings":"2","series":[332.061384]},"backend":"stream","index":"-","rss":66656,"cpu":155.97},{"name":"4 线程","group":"BCF","key":"4","ref":3192.172755,"index_times":[],"readers":"1","shards":"0","candidate":{"m":189.224114,"p":189.224114,"c":520.3929390000001,"t":59350,"r":1,"count":1,"mad":0.0,"settings":"4","series":[189.224114]},"backend":"stream","index":"-","rss":110804,"cpu":275.01},{"name":"8 线程","group":"BCF","key":"8","ref":3192.172755,"index_times":[],"readers":"1","shards":"0","candidate":{"m":97.153535,"p":97.153535,"c":538.781811,"t":115594,"r":1,"count":1,"mad":0.0,"settings":"8","series":[97.153535]},"backend":"stream","index":"-","rss":116020,"cpu":554.57},{"name":"16 线程","group":"BCF","key":"16","ref":3192.172755,"index_times":[],"readers":"1","shards":"0","candidate":{"m":42.92173,"p":42.92173,"c":558.339453,"t":261648,"r":1,"count":1,"mad":0.0,"settings":"16","series":[42.92173]},"backend":"stream","index":"-","rss":124976,"cpu":1300.83},{"name":"32 线程","group":"BCF","key":"32","ref":3192.172755,"index_times":[],"readers":"1","shards":"0","candidate":{"m":34.23589,"p":34.23589,"c":573.567315,"t":328030,"r":1,"count":1,"mad":0.0,"settings":"32","series":[34.23589]},"backend":"stream","index":"-","rss":131268,"cpu":1675.34},{"name":"48 线程","group":"BCF","key":"48","ref":3192.172755,"index_times":[],"readers":"1","shards":"0","candidate":{"m":33.886387,"p":33.886387,"c":574.449428,"t":331413,"r":1,"count":1,"mad":0.0,"settings":"48","series":[33.886387]},"backend":"stream","index":"-","rss":128436,"cpu":1695.22},{"name":"64 线程","group":"BCF","key":"64","ref":3192.172755,"index_times":[],"readers":"1","shards":"0","candidate":{"m":34.385968,"p":34.385968,"c":579.103919,"t":326598,"r":1,"count":1,"mad":0.0,"settings":"64","series":[34.385968]},"backend":"stream","index":"-","rss":127196,"cpu":1684.13},{"name":"96 线程","group":"BCF","key":"96","ref":3192.172755,"index_times":[],"readers":"1","shards":"0","candidate":{"m":34.400978,"p":34.400978,"c":571.95672,"t":326456,"r":1,"count":1,"mad":0.0,"settings":"96","series":[34.400978]},"backend":"stream","index":"-","rss":135592,"cpu":1662.62},{"name":"128 线程","group":"BCF","key":"128","ref":3192.172755,"index_times":[],"readers":"1","shards":"0","candidate":{"m":34.493315,"p":34.493315,"c":574.711559,"t":325582,"r":1,"count":1,"mad":0.0,"settings":"128","series":[34.493315]},"backend":"stream","index":"-","rss":132300,"cpu":1666.15},{"name":"192 线程","group":"BCF","key":"192","ref":3192.172755,"index_times":[],"readers":"1","shards":"0","candidate":{"m":34.522466,"p":34.522466,"c":575.883266,"t":325307,"r":1,"count":1,"mad":0.0,"settings":"192","series":[34.522466]},"backend":"stream","index":"-","rss":132836,"cpu":1668.14}],"first":true}];
+const el=id=>document.getElementById(id);
+let tab=tabs[0];
+const fmt=(v,n=2)=>Number(v).toLocaleString("zh-CN",{maximumFractionDigits:n,minimumFractionDigits:n});
+function node(tag,cls,txt){const n=document.createElement(tag);n.className=cls||"";if(txt!==undefined)n.textContent=txt;return n}
+function render(){
+ const key=el("metric").value, full=tab.id==="full", throughput=key==="t";
+ const group=el("group").value, rows=tab.rows.filter(r=>r.group===group);
+ const single=full && tab.first;
+ const options=el("metric").options;
+ if(options && options.length>1){
+   options[0].textContent=single?"单次耗时":"中位耗时";
+   options[1].textContent=single?"单次耗时（仅一轮）":"P90 耗时";
+ }
+ const left=full?"最快手动":"对照版",right=full?"当前档位":"候选版";
+ const unit=throughput?"条/秒":full?"秒":"毫秒", time=full?"秒":"毫秒";
+ const best=full?rows.filter(r=>r.key!=="auto").sort((a,b)=>a.candidate.m-b.candidate.m)[0]:null;
+ const top=el("highlights");top.replaceChildren();
+ if(full){
+  const auto=rows.find(r=>r.key==="auto"), v=auto.candidate.m, fast=best.candidate.m;
+  const stats=[["原版 0.1.17 · 单次",fmt(auto.ref)+" 秒"],
+               [single?"默认 · 单次":"默认 · 中位数",fmt(v)+" 秒"],
+               ["默认相对原版加速",fmt(auto.ref/v)+" 倍"],
+               ["最快手动 · "+best.name,fmt(fast)+" 秒"]];
+  for(const [label,val] of stats){const col=node("div","stat",label);col.append(node("b","",val));top.append(col)}
+ }
+ const compare=r=>full?best.candidate:r.control;
+ const max=Math.max(...rows.flatMap(r=>[compare(r)[key],r.candidate[key]]));
+ const number=v=>fmt(v,throughput?0:2);
+ el("old").textContent=left;el("new").textContent=right;
+ const chart=el("chart");chart.replaceChildren();
+ const head=node("div","grid head");head.append(node("span","","工作负载"),node("span","",unit),node("span","num",left),node("span","num",right),node("span","num","变化"));chart.append(head);
+ let checks=0;
+ for(const r of rows){
+  const a=compare(r),b=r.candidate,delta=100*(b[key]/a[key]-1);
+  checks+=b.count+(full?0:a.count);
+  const box=node("details"),summary=node("summary","grid"),bar=node("span","bar");
+  for(const [cls,v] of [["old",a[key]],["new",b[key]]]){const mark=node("i",cls);mark.style.width=(100*v/max)+"%";bar.append(mark)}
+  const tone=Math.abs(delta)<5?"even":(throughput?delta>0:delta<0)?"good":"slow";
+  summary.append(node("span","name",r.name),bar,node("span","num",number(a[key])),node("b","num",number(b[key])),node("b","num "+tone,(delta>0?"+":"")+fmt(delta,1)+"%"));
+  const extra=node("div","extra");
+  if(r.paired!==undefined) extra.append(node("div","","逐轮配对后，候选版快于对照的轮次 "+
+     r.faster+" / "+b.r+" · 每轮耗时差的中位数 "+fmt(r.paired,2)+" 毫秒（候选减对照）"));
+  if(full) extra.append(node("div","","输入后端 "+r.backend+" · 索引 "+r.index+(single?" · CPU 占用 ":" · CPU 中位占用 ")+
+   fmt(r.cpu,1)+"% · 内存峰值 "+fmt(r.rss/1024,0)+" MiB · 相对原版加速 "+fmt(r.ref/b.m)+" 倍"));
+  if(full){
+   extra.append(node("div","","读取线程 "+r.readers+" · 分片 "+r.shards));
+   if(r.index_times.length) extra.append(node("div","","建索引时间 "+r.index_times.map(t=>fmt(t,3)).join(" / ")+" 秒，已计入总耗时"));
+  }
+  for(const [name,x] of (full?[[right,b]]:[[left,a],[right,b]])){
+   extra.append(node("div","",name+(tab.id==="text"||tab.id==="text-repeat"?" · 读取线程 ":" · 启动 CPU 预算 ")+x.settings+" · "+x.r+" 轮"+(single?"":" · 耗时中位绝对偏差 "+fmt(x.mad,3)+" "+time)));
+   extra.append(node("div","dim",x.series.map(v=>fmt(v,3)).join("  /  ")+" "+time));
+  }
+  box.append(summary,extra);chart.append(box);
+ }
+ el("heading").textContent=tab.name+" · "+group;
+ el("note").textContent=tab.note;
+ el("tag").textContent=fmt(checks,0)+" 份输出核对通过";
+ el("foot").textContent=(full?"基准为本场景耗时最短的手动档。":"启动预算按进程依次排列，斜线分隔不同轮次出现的预算。")+
+  " 当前单位为"+unit+"。"+(throughput?"数值越大，吞吐越高。":"数值越小，耗时越短。");
+}
+function select(t){
+ tab=t;
+ for(const button of el("tabs").children)button.setAttribute("aria-pressed",String(button.dataset.key===t.id));
+ const g=el("group");g.replaceChildren();
+ for(const name of new Set(t.rows.map(r=>r.group)))g.add(new Option(name,name));
+ el("groupLabel").hidden=g.length===1;render();
+}
+for(const t of tabs){
+ const b=node("button","",t.name);b.dataset.key=t.id;b.onclick=()=>select(t);el("tabs").append(b);
+}
+el("metric").onchange=render;el("group").onchange=render;select(tab);
+</script></html>

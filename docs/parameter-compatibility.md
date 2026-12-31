@@ -1,9 +1,9 @@
 # Parameter compatibility and optimization status
 
-This document covers v1.0.1 and preserves earlier compatibility records. VCFtools 0.1.17
+This document covers v1.0.2 and preserves earlier compatibility records. VCFtools 0.1.17
 source and output files are the compatibility oracle.
 
-For 1.0.2-dev, the [reader policy](architecture/adaptive-input-backends.md#reader-budgets-and-placement)
+In v1.0.2, the [reader policy](architecture/adaptive-input-backends.md#reader-budgets-and-placement)
 also applies to manual budgets. Eligible full BGZF VCF scans can run in
 parallel without creating an index. For automatic text input and a single
 BGZF VCF output, a wide pool can distribute compression across both NUMA
@@ -12,10 +12,13 @@ budgets use this policy. A single large plain VCF `--counts` job on
 non-rotational storage can also spread readers across L3 caches and
 claim the next aligned shard as each reader finishes. On the dual 48-core
 server this scan uses up to 64 readers even with a higher CPU budget.
-The command-line
-syntax is unchanged.
+Eligible large BGZF VCF counts can use all visible SMT pairs with or
+without an index. No new command-line options are required.
 
-For text VCF input, v1.0.1 preserves `##FILTER` declaration order in plain
+[Release report](../benchmarks/results/v102-20261231/README.zh-CN.md) ·
+[Technical record and prerelease measurements](versions/v1.0.2.md)
+
+Since v1.0.1, text VCF input preserves `##FILTER` declaration order in plain
 and compressed VCF recodes. Selecting samples with `--keep` or `--remove`
 retains their input order on `#CHROM`. Header line endings are LF.
 [Header comparison](../benchmarks/results/v101-20261227/header-regression.tsv) · [Test scope](versions/v1.0.1.md)
@@ -85,11 +88,11 @@ sample selection.
 
 ## vcftools-ng-only extensions
 
-These options extend the Original command line. The table describes v1.0.1.
+These options extend the Original command line. The table describes v1.0.2.
 
 | Extension | Purpose and validation |
 |---|---|
-| `--threads N`, `-t N` | Linux limits the process tree to at most N allowed CPUs. Omit the option for automatic sharing across commands with the same user and effective allocation. The normal automatic limit is 128. Whole-file text conversion and eligible plain VCF counts may use one node with 32 cores in automatic mode. Explicit budgets bypass this adjustment. Eligible single large indexed counts can use all visible SMT2 threads up to 192. [Allocation and exceptions](../TECHNICAL_REFERENCE.md) |
+| `--threads N`, `-t N` | Linux limits the process tree to at most N allowed CPUs. Omit the option for automatic sharing across commands with the same user and effective allocation. The normal automatic limit is 128. For a lone job, both modes apply the same reader limits to the available budget. Eligible whole-file text recodes to plain VCF use at most 32 readers. Eligible single large BGZF VCF counts can use all visible SMT2 threads up to 192 with or without an index. [Allocation and exceptions](../TECHNICAL_REFERENCE.md) |
 | `--batch-size N` | Tunes the bounded generic pipeline batch size. |
 | `--input FILE` | Auto-detected input alias for `--vcf`/`--gzvcf`/`--bcf`. |
 | `--compat exact` | Explicitly selects the only currently implemented compatibility mode. |

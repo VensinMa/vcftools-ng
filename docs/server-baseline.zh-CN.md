@@ -4,6 +4,12 @@
 
 [冻结基线与版本路线](../benchmarks/results/server-20261226/README.zh-CN.md) · [交互曲线](../benchmarks/results/server-20261226/report.html) · [三轮汇总](../benchmarks/results/server-20261226/summary.tsv) · [逐次数据](../benchmarks/results/server-20261226/runs.tsv) · [环境和参数](../benchmarks/results/server-20261226/baseline.json)
 
+## v1.0.2 正式包
+
+[实测与复核方法](../benchmarks/results/v102-20261231/README.zh-CN.md) · [四场景逐轮记录](../benchmarks/results/v102-20261231/qualification/runs.tsv) · [交互图表](../benchmarks/results/v102-20261231/report.html)
+
+正式包重新执行 412 样本全量测试。输入、过滤条件和 VCFtools 0.1.17 的输出摘要沿用 v1.0.1 锁定值。每次在独立的无索引 BGZF 路径上测试自动策略，按日志记录实际后端。日常使用可省略 `--threads`，有调度限额时使用 `--threads N`。同预算采用相同的读入规则，运行时长仍受系统负载影响。5% 界线只用于解释性能，输出保持逐字节核对。
+
 ## 1.0.2-dev 的线程调度验证
 
 完整矩阵对应主测试版 `a90a394a`。随后加入的启动调度只对符合条件的大型 BGZF 计数生效，单独记录[当前源码的全量计数和重编码复核](../benchmarks/results/count-startup-20261231/README.zh-CN.md)。这两版均使用 v1.0.1 的打包环境，运行程序各有独立的 SHA-256。

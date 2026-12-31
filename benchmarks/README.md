@@ -1,5 +1,20 @@
 # Server development performance
 
+## v1.0.2 qualification
+
+[Server report](results/v102-20261231/README.zh-CN.md) ·
+[Thread budgets](results/v102-20261231/qualification/summary.tsv) ·
+[Interactive report](results/v102-20261231/report.html)
+
+The [driver](run-release-v102.py) validates the v1.0.2 tarball, the inputs
+and the retained VCFtools 0.1.17 references. The two BGZF scenarios use
+the same input with either a valid TBI or an independent path with no
+initial sidecar. Every completed run is checked byte for byte.
+
+Run `python3 -IB benchmarks/results/v102-20261231/verify.py` offline.
+Add `--check-source` on the v1.0.2 checkout and `--archive PATH` to
+check the downloaded Linux tarball.
+
 ## CPU budgets and throughput in 1.0.2-dev
 
 [Study design and results](results/threads-20261229/README.zh-CN.md) ·
@@ -11,7 +26,7 @@ The main grid measures binary `a90a394a`. The subsequent reader startup
 change has a separate grid and a balanced four-command comparison in
 `check-count-startup.py`. It compares default and explicit 192-CPU counts
 on the same large BGZF VCF with and without its index. The two local
-verifiers support `--check-source` and reconstruct the earlier revision
+verifiers support `--check-source` at commit `0ec7f54` and reconstruct the earlier revision
 in a temporary directory without modifying the checkout.
 
 The two 157-sample inputs are reserved for correctness checks.

@@ -1,0 +1,33 @@
+{
+  "locks": {
+    "fixtures": {
+      "osmanthus412.23chr_100k.vcf.gz": "54195d702f34d25d26dca06c7857de6646dbcefb8c0a82c3a82e28ceae1b5dff",
+      "osmanthus412.23chr_100k.vcf.gz.tbi": "2c5fba86e06398af2b9a43855cb006f6719920c4ce49f2b47719e8a3ea029f25",
+      "osmanthus412.23chr_100k.bcf": "21088a00f48233d3d302948d59a103fa53e8902c1c43ad0df60170bfc40e2f50",
+      "osmanthus412.23chr_100k.bcf.csi": "88d68dcc842450fd34b13999a90bc1605e439c9461e04f4f72ab718ebd6451e6",
+      "osmanthus412.flags.23chr_1k.bcf": "704d5ddf232e3c541a5c532bfff9926d4d8d49961ff40acd1c66de5e392422a0",
+      "osmanthus412.flags.23chr_1k.vcf.gz": "d330fd402938f2cdbd09eee4253086da8748c73576297a82a589905ccec85f08",
+      "osmanthus412.flags.23chr_1k.vcf.gz.tbi": "346b07df277e4c4f5a425ef9a3f612bbcb785a16600416e5d49e3c66126228d2",
+      "osmanthus412.flags.23chr_1k.bcf.csi": "378657f18154ca863d138e23c3fa4bfc41d0c99b5dc3e64c8da4c3026c6b2393",
+      "positions.keep.txt": "7bb54a66d4a56efb17fc95a63dcd705f060d49771b7d38d4d3d227f77fd68f4b",
+      "positions.exclude.txt": "1b9d2f0f86e76dea5278fa9a19bfe945084078c053dda3dce3b2a01f8a57ac06",
+      "samples.keep.txt": "32002a073dafbb3135f1e2e25da564c63f1cd875d2865be3399da674a0499887",
+      "samples.remove.txt": "bc660010690bfebd9ad20a23d62272739856dd080af3e0f64da5f832ec935118",
+      "regions.compatibility.bed": "e598a6f568bdf3bdd548aaa52c9db50c1a0dbfc3cbc7263c6dbbd6867d4d2d75",
+      "population-a.txt": "58806ad5ab42d7ac2de15630649b919736a09561bec8badfa08ebd403a79f87f",
+      "population-b.txt": "d42c7dfe4931066e816db9f78ffebfcfd650b5f88b6e326f520e8d20b051b757"
+    },
+    "checker": "dd2582771677177a5e0555d94efb7bed21f4ac7284c0705532fdbf1e031c00b5",
+    "driver": "a98ff8ed5bd5ce231809d7495aeac5789af84336314dfc15d6853af5b9ef3ca6",
+    "test": "5d7c7aa8d346b9e19ffdc5565a264a1301aa59dfbdc554a62b2735150d810d86",
+    "gold": "874044e30a8493c49188d46872203e4785d0b0f1f15d14628895d0ca6fb09ecf",
+    "archive": "24d88b2c1ff43f5b59097f901101d59df279ec1c12a855b314db95bc8d046bb0"
+  },
+  "package": {
+    "launcher": "ee206a2040a1a4531b7aed386da992056fb9adbc982324c227b69b2a9fa35dca",
+    "binary": "3af417f4220505164d75bc50f8704c035e5135b02247f53f7adc946964bf4726",
+    "helper": "b3c540dc25a29f7c5e8ee4eb0cf95a676ede7dbbf96a97b74560130a9471bfbf"
+  },
+  "utc": "2026-12-31T12:53:39.439395+00:00",
+  "exit": 0
+}

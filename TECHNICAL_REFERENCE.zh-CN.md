@@ -4,17 +4,21 @@
 
 vcftools-ng 是 VCFtools 0.1.17 的实验性高性能、输出兼容后继实现。
 
-**[v1.0.1 — 保留 VCF 表头顺序](https://github.com/VensinMa/vcftools-ng/releases/tag/v1.0.1)**
+**[v1.0.2 — 统一线程预算与 BGZF 并行扫描](https://github.com/VensinMa/vcftools-ng/releases/tag/v1.0.2)**
 
-使用 `--keep` 或 `--remove` 选择样本后，重编码的 VCF 会保留输入中的
-`##FILTER` 声明顺序。回归测试中，v1.0.0 曾交换两行表头，变异记录和
-等位基因计数与 VCFtools 0.1.17 一致。修复后整个文件逐字节一致。
+省略 `--threads` 即可自动分配 CPU，使用 `--threads N` 可限制整个进程树的 CPU 数。
+单个任务的可用预算相同时，默认和手动模式按同一规则决定读取线程数和分片数。
+对符合条件的本地 BGZF VCF，即使没有索引，也能直接分块并行扫描整个文件。
 
-省略 `--threads` 即可自动分配 CPU，使用 `--threads N` 可以限制整个进程树的 CPU 数。
-[发布说明](docs/releases/v1.0.1.md) · [技术记录](docs/versions/v1.0.1.md) ·
-[服务器实测](benchmarks/results/v101-20261227/README.zh-CN.md)
+[发布说明](docs/releases/v1.0.2.md) · [技术记录](docs/versions/v1.0.2.md) ·
+[EPYC 正式版验收报告](benchmarks/results/v102-20261231/README.zh-CN.md)
 
-## v1.0.1 全量验收
+正式版报告覆盖 412 个样本、11,230,392 条记录的四种输入重编码场景。
+[线程扩展测试](benchmarks/results/threads-20261229/README.zh-CN.md)和
+[计数启动调度复核](benchmarks/results/count-startup-20261231/README.zh-CN.md)
+分别使用两个 `1.0.2-dev` 预发布程序，实测结果按各自的程序摘要归档。
+
+## 上一版 v1.0.1 全量验收
 
 双路 AMD EPYC 7A23，96 核、192 个逻辑 CPU。412 个样本、11,230,392 条记录，
 七项过滤后输出含全部 INFO 的普通 VCF，保留 5,425,725 条。默认档和 11 个
@@ -36,6 +40,8 @@ CPU 列为默认档的中位占用率，100% 表示一个逻辑 CPU。内存列�
 两个 157 样本文件分别完成全量 `--counts` 验证，共 83,955,466 条记录。
 重编码及样本筛选使用每个文件的 23,000 条子集，
 [12 组表头对照](benchmarks/results/v101-20261227/header-regression.tsv)均通过。
+从 v1.0.1 起，使用 `--keep` 或 `--remove` 筛选样本后，重编码的 VCF
+会保留文本输入中的 `##FILTER` 声明顺序。
 
 > **[开发性能基线](docs/server-baseline.zh-CN.md)**
 >
@@ -92,7 +98,8 @@ vcftools-ng 使用自适应、有序的输入分片和有界流水线：
 
 - Plain VCF 在 1–2 线程时流式读取，3 线程及以上使用按完整记录边界
   对齐的并行字节范围；
-- BGZF 完整重编码在 1 线程时流式读取，2 线程及以上复用或构建索引；
+- BGZF 完整重编码在 1 线程时流式读取。2 线程及以上时，符合条件的扫描可复用
+  已验证的索引，或直接按本地 BGZF 块分片。通用流水线仍可按需构建索引。
 - BCF 完整重编码即使存在 CSI 也使用流式路径，选择性区域查询才复用或
   构建索引；
 - 输入、计算和有序输出可以重叠，结果顺序保持确定。
@@ -169,19 +176,19 @@ Tajima's D 和 FST 增加单独的锁定矩阵；v0.13.2 另行记录LD、精确
 ## 推荐安装方式
 
 Linux x86_64 便携包解压后即可运行。`bin` 中只放 `vcftools-ng`；用于
-自动构建 CSI 的私有 bcftools 放在 `libexec`。v1.0.1 便携构建同时
+自动构建 CSI 的私有 bcftools 放在 `libexec`。v1.0.2 便携构建同时
 打包 bcftools 1.24、HTSlib 1.24 和所需的非 glibc 运行库。
 
 ```bash
-curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v1.0.1/vcftools-ng-v1.0.1-linux-x86_64.tar.gz
-curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v1.0.1/vcftools-ng-v1.0.1-linux-x86_64.tar.gz.sha256
-sha256sum -c vcftools-ng-v1.0.1-linux-x86_64.tar.gz.sha256
-tar -xzf vcftools-ng-v1.0.1-linux-x86_64.tar.gz
-./vcftools-ng-v1.0.1-linux-x86_64/bin/vcftools-ng --version
+curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v1.0.2/vcftools-ng-v1.0.2-linux-x86_64.tar.gz
+curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v1.0.2/vcftools-ng-v1.0.2-linux-x86_64.tar.gz.sha256
+sha256sum -c vcftools-ng-v1.0.2-linux-x86_64.tar.gz.sha256
+tar -xzf vcftools-ng-v1.0.2-linux-x86_64.tar.gz
+./vcftools-ng-v1.0.2-linux-x86_64/bin/vcftools-ng --version
 ```
 
-压缩包SHA-256：
-`f2f84b331d3be6aff3cdf310bd9b41e3ccdb2b2614d5181abe00e8bb5c6d58fd`。
+解压前请用 [v1.0.2 校验文件](https://github.com/VensinMa/vcftools-ng/releases/download/v1.0.2/vcftools-ng-v1.0.2-linux-x86_64.tar.gz.sha256)
+核对压缩包的 SHA-256。
 
 便携包面向 glibc 2.17 或更高版本，在 CentOS 7 兼容的
 manylinux2014 基线上构建。无需安装 CMake、编译器、Conda、系统
@@ -208,11 +215,12 @@ HTSlib 或系统 bcftools。解压后请保持 `bin`、`lib` 和 `libexec`
 | [v0.14.2](docs/releases/v0.14.2.md) | 恢复便携版BGZF/BCF及超大Plain VCF性能 | libdeflate 1.25；BCF感知预算；8 GiB以内mmap、更大输入pread | 历史性能记录 |
 | [v0.14.3](docs/releases/v0.14.3.md) | 修复输入和压缩线程合计超出 CPU 预算的问题 | Linux 下整个进程树共享 CPU 上限 | 历史版本 |
 | [v1.0.0](docs/releases/v1.0.0.md) | 自动共享 CPU，优化 VCF 与 BCF 读取 | 同机全量核对，覆盖默认和手动预算 | 历史版本 |
-| [v1.0.1](docs/releases/v1.0.1.md) | 选择样本时保留 VCF 头部顺序 | 四场景全量验收和 SNP、INDEL 对照 | 推荐正式版 |
+| [v1.0.1](docs/releases/v1.0.1.md) | 选择样本时保留 VCF 头部顺序 | 四场景全量验收和 SNP、INDEL 对照 | 历史版本 |
+| [v1.0.2](docs/releases/v1.0.2.md) | 统一读取线程分配规则，支持 BGZF 并行扫描 | 默认自动共享 CPU，手动可指定上限 | 推荐正式版 |
 
 ### CPU 预算
 
-> **1.0.2-dev 源码版**中，单个任务在相同可用预算下按同一规则分配读取线程和分片。
+> **v1.0.2** 中，单个任务在相同可用预算下按同一规则分配读取线程和分片。
 > 符合条件的全文件文本转普通 VCF 最多启用 32 个读取线程。小于 256 MiB 的普通 VCF
 > 映射计数每 2 MiB 预留一个读取线程，先将上限限制在 8～48 之间，再按实际 CPU 和分片数
 > 缩小。在双路服务器上，单进程计数会优先使用缓存集中的节点，前后两段分属
@@ -227,17 +235,16 @@ HTSlib 或系统 bcftools。解压后请保持 `bin`、`lib` 和 `libexec`
 > 文本输入只写 BGZF VCF 时，如果任务跨两个
 > NUMA 节点且压缩池足够大，程序会在已分配的物理核中按比例安排压缩和写出线程。
 > `BGZF text output CPU targets` 记录可用目标数，实际启动数随输出量变化。
-> 下方的发行版设置对应 v1.0.1。
 > [调度细节](docs/architecture/adaptive-input-backends.md#reader-budgets-and-placement)
-> · [服务器实测](benchmarks/results/threads-20261229/README.zh-CN.md)
-> · [BGZF 计数启动阶段复测](benchmarks/results/count-startup-20261231/README.zh-CN.md)
+> · [预发布版线程实测](benchmarks/results/threads-20261229/README.zh-CN.md)
+> · [预发布版 BGZF 计数启动阶段复测](benchmarks/results/count-startup-20261231/README.zh-CN.md)
 
 `--threads N` 或 `-t N` 以 N 为上限，同时遵守调度器、CPU 亲和性、cgroup
 和硬件限额。Linux 在常见的 v2 和 v1 CPU 挂载点检查本进程所属目录及可见
 上级目录的配额，非整数 CPU 配额向上取整。显式请求可以超过 128。主进程、
 压缩线程和自动启动的 bcftools 子进程共用这一上限。等待 I/O 的线程可以重叠。
 
-省略 `--threads` 时，v1.0.1 在 Linux 上优先使用物理核，通常最多
+省略 `--threads` 时，v1.0.2 在 Linux 上优先使用物理核，通常最多
 分配 128 个逻辑 CPU。只要有效用户、
 继承的 CPU 掩码和应用 `-t` 之前的可用预算一致，独立命令就会自动协调。
 不同终端启动的命令也可以相互识别，无需额外启动器或内存绑定。
@@ -248,6 +255,7 @@ HTSlib 或系统 bcftools。解压后请保持 `bin`、`lib` 和 `libexec`
 - 启动分配时若同组只有一条命令，且单个节点放不下所需的物理核，优先使用
   尽可能少的节点，在这些节点间均分。可用核较少的节点按实际容量分配。
   例如双路各 48 核的空闲服务器上，手动 64 线程通常分到每路 32 核。
+  符合条件的文本输入转普通 VCF 任务会尽量在同一节点留出 32 个核供读取线程使用。
   发现其他任务后，优先把同一任务的 CPU 集中在同一节点，给后续任务留出空间。
 - 默认任务先分享手动任务预留后剩余的物理核。若每个默认任务能分到的物理核
   不超过所有任务均分物理核时的三分之二，且还有空闲逻辑 CPU，可用 SMT
@@ -301,17 +309,17 @@ BCF 顺序读取时，独立位点统计在 1 至 7 个 CPU 下合并计算与�
 样本过滤、复杂基因型和依赖全局状态的统计仍执行相应的通用计算。日志中的
 `compute fused` 表示计算已经合并执行。
 
-v1.0.1 仅在以下条件全部满足时才可自动使用全部可见逻辑 CPU，最多 192 个。
+v1.0.2 仅在以下条件全部满足时才可自动使用全部可见逻辑 CPU，最多 192 个。
 
 - Linux 启动协调可用，且启动时同组只有当前进程。
 - 实际分配覆盖整个可见掩码，共 64–192 个逻辑 CPU。每个可见物理核都有
   两个可见的硬件线程（SMT2），单插槽也适用。
-- 输入是非机械盘上已有索引的 BGZF VCF，压缩文件大小除以可见逻辑 CPU
+- 输入是非机械盘上可直接读取的 BGZF VCF 文件，有无索引均可。压缩文件大小除以可见逻辑 CPU
   数至少为 64 MiB。
 - 自动输入后端可使用融合解析路径。仅运行 `--counts`，使用全部样本，不限定
   区间，不做频率、基因型或深度过滤。
 
-触发例外时，日志会记录 `Automatic SMT: large indexed counts`。最快档位随机器
+触发例外时，日志会记录 `Automatic SMT: large BGZF counts`。最快档位随机器
 和任务而变，比较时请同时查看 `Effective threads`。
 
 ### 推荐参数
@@ -330,9 +338,9 @@ v1.0.1 仅在以下条件全部满足时才可自动使用全部可见逻辑 CPU
 
 > **按存储介质选择输出方式**
 >
-> - 使用高性能SSD/NVMe服务器、硬盘空间充足，并且以最短运行时间为首要目标
->   时，推荐使用 `--recode-vcf`。它不执行输出压缩，是发布基准中最快的路径，
->   代价是生成体积更大的未压缩 `.vcf` 文件。
+> - 在空间充足的 SSD/NVMe 服务器上，如果下游要求普通 VCF，可使用
+>   `--recode-vcf`。它省去压缩步骤，写入的数据量更大。哪种输出更快取决于
+>   存储吞吐和可用 CPU。
 > - 使用常规或低速HDD服务器时，推荐使用默认 `--recode`（或等价的显式参数
 >   `--recode-vcf-gz`）生成BGZF `.vcf.gz`。输入也建议使用带有效TBI/CSI索引
 >   的BGZF VCF，从输入和输出两端同时减少读写字节，避免超大Plain VCF成为
@@ -570,10 +578,10 @@ bcftools index --tbi --threads 24 subset.recode.vcf.gz
 
 Plain VCF 不能建立 CSI/TBI，因为索引使用 BGZF 虚拟偏移。已有有效
 `.csi`/`.tbi` 会被独立验证并保留；vcftools-ng 不覆盖用户已有索引。
-v0.12.2 只把索引作为自适应加速手段：BGZF完整重编码在1线程时流式读取，
-2线程及以上复用或构建索引；BCF完整重编码即使存在CSI也选择流式路径；
-BGZF/BCF区域查询才优先复用或构建索引；紧凑型全文件统计从4线程起复用
-已有索引，但不为单次扫描临时构建索引。`--no-auto-index` 已移除。
+使用自动输入后端时，从 2 线程起，符合条件的全文件重编码和位点统计
+可直接对无索引的本地 BGZF VCF 分块。BCF 完整重编码即使存在 CSI
+也使用流式读取。BGZF 和 BCF 区域查询可复用或构建索引。通用流水线中
+的紧凑型全文件统计从 4 线程起可复用有效索引。`--no-auto-index` 已移除。
 `--input-backend stream|indexed` 仍可用于高级诊断和显式覆盖。
 
 **以下为原 Intel Core i9-14900KF 工作站的历史基准结果**

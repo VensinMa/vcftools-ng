@@ -5,17 +5,16 @@
 A high-performance, output-compatible successor to VCFtools 0.1.17 for common
 VCF filtering, statistics, population analyses, and recoding workloads.
 
-**[v1.0.1 — Preserve VCF Header Order](https://github.com/VensinMa/vcftools-ng/releases/tag/v1.0.1)**
+**[v1.0.2 — Adaptive Reader Scheduling](https://github.com/VensinMa/vcftools-ng/releases/tag/v1.0.2)**
 
-When you select samples with `--keep` or `--remove`, VCF output now
-preserves the order of `##FILTER` declarations. Affected v1.0.0 files in
-the regression set had two swapped header lines. Their variant rows and
-allele counts were already identical to VCFtools 0.1.17.
+Eligible local BGZF VCF scans can read blocks in parallel without first
+building an index. Automatic and explicit CPU budgets use the same rules
+to size reader pools and split the input when resources match.
 
 Leave `--threads` unset for automatic CPU sharing, or set `--threads N`
 to cap CPU use for the command and its children.
-[Release notes](docs/releases/v1.0.1.md) · [Technical record](docs/versions/v1.0.1.md) ·
-[Server results](benchmarks/results/v101-20261227/README.zh-CN.md) (Chinese)
+[Release notes](docs/releases/v1.0.2.md) · [Technical record](docs/versions/v1.0.2.md) ·
+[Server results](benchmarks/results/v102-20261231/README.zh-CN.md) (Chinese)
 
 Run ordinary commands with different output prefixes. On Linux, eligible jobs
 launched by the same user can share a CPU allocation across terminals. No
@@ -31,31 +30,22 @@ vcftools-ng keeps VCFtools-style commands and exact scientific output where
 compatibility is claimed. Performance depends on the command, input format,
 storage, sample count and available CPUs.
 
-## v1.0.1 full-data validation
+## v1.0.2 full-data validation
 
-The dual AMD EPYC 7A23 server has 96 cores and 192 logical CPUs. Seven filters
-retained 5,425,725 of 11,230,392 records for 412 samples. All 144 uncompressed
-VCF outputs, including INFO fields, matched VCFtools 0.1.17 byte for byte.
-Each row covers the default and eleven explicit thread budgets. We measured
-each Original format once and each v1.0.1 setting three times.
+We ran seven filters on 11,230,392 records from 412 samples on two AMD EPYC 7A23 processors (96 cores, 192 logical CPUs). The plain VCF output retains all INFO fields and 5,425,725 records. All 48 outputs matched VCFtools 0.1.17 byte for byte across four input scenarios, each with a default and eleven explicit CPU budgets. Each setting has a single measurement. Follow-up repeats are pending. These observations do not establish scaling or repeatability.
 
-| Input | Original s | Default s | Speedup | Best explicit | Explicit s | Default gap | CPU | Peak MiB |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| BGZF + TBI | 3551.19 | 28.81 | 123.26× | 32 | 28.35 | +1.6% | 1440% | 948 |
-| BGZF without a sidecar | 3551.19 | 142.04 | 25.00× | 48 | 136.33 | +4.2% | 478% | 945 |
-| Plain VCF | 3295.74 | 33.31 | 98.94× | 32 | 32.78 | +1.6% | 744% | 867 |
-| BCF | 3192.17 | 33.60 | 95.00× | 96 | 33.38 | +0.7% | 1726% | 131 |
+| Input | Original s | Default s | Speedup | 96 CPUs s | Best manual CPUs | Best s | Default gap | CPU | Peak MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| BGZF + TBI | 3551.19 | 32.51 | 109.22× | 29.59 | 128 | 29.24 | +11.2% | 1211% | 547 |
+| BGZF, no initial index | 3551.19 | 29.95 | 118.59× | 30.38 | 16 | 28.68 | +4.4% | 956% | 641 |
+| Plain VCF | 3295.74 | 32.32 | 101.96× | 32.40 | 128 | 31.76 | +1.8% | 775% | 618 |
+| BCF | 3192.17 | 34.79 | 91.74× | 34.40 | 48 | 33.89 | +2.7% | 1647% | 133 |
 
-Time and CPU use are medians. One logical CPU corresponds to 100%. Peak
-memory is the largest observed RSS. The default gap compares elapsed time
-without `--threads` to the fastest explicit setting. Times include writes to
-tmpfs and any CSI construction. File verification and durable storage are
-outside the timed interval.
-[All settings](benchmarks/results/v101-20261227/qualification/summary.tsv) · [Interactive report](benchmarks/results/v101-20261227/report.html)
+Original times and reference files come from the v1.0.1 run on this host with identical inputs and options. The default omitted `--threads` and received 96 CPUs. Speedup compares the default to Original. The gap compares it to the fastest manual setting. CPU use (100% per logical CPU) and maximum peak RSS describe the default. Timing includes tmpfs output and index creation if used. Verification and durable storage are excluded.
 
-We also checked unfiltered `--counts` on all 83,955,466 records across two
-157-sample files. Recoding and sample selection used 23,000 records per file.
-All [12 header comparisons](benchmarks/results/v101-20261227/header-regression.tsv) passed.
+In the first run with TBI, the default took 9.9% longer than the manual 96-CPU run. Both used 32 readers and 17,670 shards.
+
+[All settings](benchmarks/results/v102-20261231/qualification/summary.tsv) · [Interactive report](benchmarks/results/v102-20261231/report.html) · [Verification](benchmarks/results/v102-20261231/verify.py)
 
 ## Install
 
@@ -65,14 +55,14 @@ The portable Linux x86_64 archive runs after extraction. It targets glibc
 `libexec`.
 
 ```bash
-curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v1.0.1/vcftools-ng-v1.0.1-linux-x86_64.tar.gz
-curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v1.0.1/vcftools-ng-v1.0.1-linux-x86_64.tar.gz.sha256
-sha256sum -c vcftools-ng-v1.0.1-linux-x86_64.tar.gz.sha256
-tar -xzf vcftools-ng-v1.0.1-linux-x86_64.tar.gz
-./vcftools-ng-v1.0.1-linux-x86_64/bin/vcftools-ng --help
+curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v1.0.2/vcftools-ng-v1.0.2-linux-x86_64.tar.gz
+curl -LO https://github.com/VensinMa/vcftools-ng/releases/download/v1.0.2/vcftools-ng-v1.0.2-linux-x86_64.tar.gz.sha256
+sha256sum -c vcftools-ng-v1.0.2-linux-x86_64.tar.gz.sha256
+tar -xzf vcftools-ng-v1.0.2-linux-x86_64.tar.gz
+./vcftools-ng-v1.0.2-linux-x86_64/bin/vcftools-ng --help
 ```
 
-SHA-256 · `f2f84b331d3be6aff3cdf310bd9b41e3ccdb2b2614d5181abe00e8bb5c6d58fd`
+SHA-256 · `24d88b2c1ff43f5b59097f901101d59df279ec1c12a855b314db95bc8d046bb0`
 
 No compiler, CMake, Conda environment, system HTSlib, or system bcftools is
 required. Keep the extracted `bin`, `lib`, and `libexec` directories together.
@@ -133,7 +123,7 @@ segments. Use one sample ID per line in each population file.
 |---|---|---|
 | `--recode` file output | Deterministic BGZF VCF: `PREFIX.recode.vcf.gz` | Use `--recode-vcf` for uncompressed `PREFIX.recode.vcf` |
 | Input backend/index | Adaptive by format, workload, storage, and effective threads | Advanced diagnostics: `--input-backend stream\|plain\|indexed` |
-| Threads | v1.0.1 prefers physical cores and normally caps automatic selection at 128. | `--threads N` or `-t N` sets a CPU ceiling for the entire process tree |
+| Threads | v1.0.2 prefers physical cores and normally caps automatic selection at 128. | `--threads N` or `-t N` sets a CPU ceiling for the entire process tree |
 | Run log | `PREFIX.log` is written and terminal diagnostics remain enabled | `--log-file FILE` or `--no-log-file` |
 | Multiple outputs | Compatible analyses share one scan | List all required output parameters in one command |
 | Failed output | Scientific files are staged and published transactionally | No override; pre-existing destinations are preserved on failure |
@@ -143,9 +133,9 @@ exist in Original 0.1.17. `--recode-vcf` is also a vcftools-ng extension. With
 `--recode --stdout`, VCF remains uncompressed on stdout and diagnostics never
 enter the data stream.
 
-Adaptive indexing never overwrites an existing valid TBI/CSI sidecar. For a
-full-file BGZF recode, indexed work is usually selected at two or more effective
-threads; a profitable missing input index may be built. Full-file BCF normally
+Adaptive indexing never overwrites an existing valid TBI/CSI sidecar. A full
+BGZF recode can reuse an index or read blocks in parallel when no index
+exists. Region queries can still build an index. Full-file BCF normally
 uses the faster streaming path even if CSI exists, while coordinate-restricted
 BCF queries can use the index. Leave `--input-backend auto` unchanged for normal
 use.
@@ -190,18 +180,18 @@ output suffixes, defaults, and examples.
 ## Recommended settings
 
 - Keep `--input-backend auto` unless diagnosing a backend.
-- Omit `--threads` for normal use. The development build prefers physical
+- Omit `--threads` for normal use. v1.0.2 prefers physical
   cores on Linux and usually caps the budget at 128 logical CPUs. Independent
   commands from the same user with the same inherited CPU mask and allocation
   coordinate automatically. Each prefers a single NUMA node when it fits.
   A lone job spanning multiple nodes divides the work across them.
   Use a distinct output prefix for each job. No launcher, environment settings
   or memory binding are needed. See the [server measurements](benchmarks/results/dispatch-20261226/README.zh-CN.md).
-- The development build can automatically use all 64–192 visible logical CPUs
+- v1.0.2 can automatically use all 64–192 visible logical CPUs
   only when coordination succeeds and the process is alone in its group at
   startup. The allocation must cover the full mask with two visible hardware
-  threads per core (SMT2), even on a single socket. This requires an indexed
-  BGZF VCF on non-rotational storage with at least 64 MiB of compressed data
+  threads per core (SMT2), even on a single socket. This requires a
+  BGZF VCF with or without an index on non-rotational storage with at least 64 MiB of compressed data
   per logical CPU. Run only `--counts` across all samples on the automatic
   backend with no region, frequency, genotype or depth filters. The fastest
   setting depends on the host and workload.

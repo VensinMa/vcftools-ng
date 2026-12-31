@@ -1,0 +1,21 @@
+{
+  "version": "1.0.2",
+  "commit": "dc3cb2a47ba2d2d33af7f6f03aa24af9b0baad17",
+  "tree": "849271d7da5cae26d5709a629307fbf550e476f5",
+  "archive": "24d88b2c1ff43f5b59097f901101d59df279ec1c12a855b314db95bc8d046bb0",
+  "package": {
+    "launcher": "ee206a2040a1a4531b7aed386da992056fb9adbc982324c227b69b2a9fa35dca",
+    "binary": "3af417f4220505164d75bc50f8704c035e5135b02247f53f7adc946964bf4726",
+    "helper": "b3c540dc25a29f7c5e8ee4eb0cf95a676ede7dbbf96a97b74560130a9471bfbf"
+  },
+  "native": "9533d62714eb53ce375528b975b1fbfc48a66358a90cb5a78ba07262705fb252",
+  "clean": "9533d62714eb53ce375528b975b1fbfc48a66358a90cb5a78ba07262705fb252",
+  "sanitized": "1d2c05a48930cdfa44f5e093bc3d15833e325dec55f03b01cff083f3a1d06d7a",
+  "release_tests": 31,
+  "sanitized_tests": 30,
+  "containers": [
+    "CentOS 7",
+    "Ubuntu 20.04"
+  ],
+  "header_oracle": "PASS"
+}
