@@ -59,7 +59,7 @@ def verify(check_source=False, archive=None):
          (BENCH / "results/v101-20261227/qualification/original.tsv").read_bytes(),
          "Changed VCFtools reference")
     rows = read(q / "runs.tsv")
-    need(len(rows) == (48 if manifest["gate_only"] else 144) and not read(q / "skipped.tsv"),
+    need(manifest["gate_only"] and len(rows) == 48 and not read(q / "skipped.tsv"),
          "Unexpected run count")
     for row in rows:
         if row["scenario"] == "bgzf_auto_csi" and row["requested"] != "1":

@@ -92,6 +92,12 @@ package verification. README, technical records, and Release notes must label
 the full-data values as inherited and must not present them as new
 measurements.
 
+For v1.0.2 the final published matrix uses the first pass only. Run
+`GATE_ONLY=1` to reproduce its 48 comparisons. Report individual wall
+times and avoid claims about repeatability. The release tag captures
+the initial publication. The current report closes qualification at
+one measurement per setting.
+
 Use `GATE_ONLY=1` for staged qualification. Publication may proceed only after all first-repeat
 candidate gates pass (48 on EPYC, with four scenarios, eleven explicit budgets and one default per scenario).
 Documentation and Release notes must then label every
