@@ -86,13 +86,24 @@ cp /fixtures/osmanthus412.flags.23chr_1k.vcf.gz /work/input.vcf.gz
     --recode-INFO-all \
     --out /work/out
 
-[[ -s /work/input.vcf.gz.csi ]]
+[[ ! -e /work/input.vcf.gz.csi && ! -e /work/input.vcf.gz.tbi ]]
 [[ -s /work/out.log ]]
 grep -Fqx 'Log format: vcftools-ng-text-v1' /work/out.log
 grep -Fqx 'Exit status: success' /work/out.log
-grep -Fqx 'Selected backend: fast-filter-recode-indexed-bgzf' /work/out.log
+grep -Fqx 'Selected backend: fast-filter-recode-bgzf-blocks' /work/out.log
 gzip -dc /work/out.recode.vcf.gz >/work/out.recode.vcf
 cmp /golden/flags-site-info.recode.vcf /work/out.recode.vcf
+# A selective read still needs a valid index and the packaged helper.
+"$package_root/bin/vcftools-ng" --gzvcf /work/input.vcf.gz --chr chr1 --threads 4 \
+    --keep-filtered q10 --keep-filtered PASS --remove-filtered Cluster \
+    --keep-INFO Hotspot --remove-INFO Artifact --recode --recode-INFO-all \
+    --out /work/region
+[[ -s /work/input.vcf.gz.csi ]]
+grep -Fqx 'Index build result: PASS' /work/region.log
+grep -Fqx 'Index type: CSI' /work/region.log
+grep -Fqx 'Index used: yes' /work/region.log
+awk '/^#/ || $1 == "chr1"' /golden/flags-site-info.recode.vcf >/work/expected.vcf
+gzip -dc /work/region.recode.vcf.gz | cmp /work/expected.vcf -
 # The new small-budget reader must also work with just the bundled tools.
 "$package_root/libexec/bcftools.bin" view --no-version -Ob -o /work/scan.bcf /work/input.vcf.gz
 for n in 1 2 5 8; do
