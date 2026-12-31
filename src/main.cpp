@@ -56,6 +56,7 @@
 #include "output_transaction.h"
 #include "resource_budget.h"
 #include "run_logger.h"
+#include "statistics_writer.h"
 #include "thread_start.h"
 #include "version.h"
 
@@ -77,6 +78,9 @@ std::string default_bcftools_path() {
 
 struct Options {
     std::string input;
+    std::string input_format;
+    std::string storage;
+    std::shared_ptr<const vcftools_ng::input::CheckedIndex> checked_index;
     bool input_bcf = false;
     std::string output_prefix = "out";
     std::string log_file;
@@ -196,7 +200,7 @@ struct QueryPlan {
     bool any_site_stat = false;
     bool fused_recode = false;
     bool fused_eligible = false;
-    bool filtered_plain_recode_only = false;
+    bool dedicated_vcf_recode = false;
     bool ld_dosage_only = false;
     std::string input_format;
     std::string fallback_reason;
@@ -208,10 +212,18 @@ struct QueryPlan {
     }
 };
 
+void inspect_input(Options& options, bool registering = false) {
+    const bool overlap = registering &&
+        options.input_backend == vcftools_ng::input::Backend::automatic &&
+        options.diff_input.empty();
+    options.input_format = vcftools_ng::input::describe_input_format(
+        options.input, overlap ? &options.checked_index : nullptr);
+    options.storage = vcftools_ng::input::describe_storage(options.input);
+}
+
 QueryPlan compile_query_plan(const Options& options) {
     QueryPlan plan;
-    plan.input_format =
-        vcftools_ng::input::describe_input_format(options.input);
+    plan.input_format = options.input_format;
     plan.frequency_filter_active =
         options.min_maf > 0.0 || options.max_maf < 1.0 ||
         options.min_non_ref_af > 0.0 ||
@@ -331,10 +343,13 @@ QueryPlan compile_query_plan(const Options& options) {
         !plan.mean_depth_filter_active &&
         options.min_alleles == 2 && options.max_alleles == 2 &&
         !(generic_ld && std::strcmp(generic_ld, "1") == 0);
-    plan.filtered_plain_recode_only =
-        supported_outputs && options.output_recode &&
-        !options.output_recode_vcf_gz && !plan.any_site_stat &&
-        plan.genotype_filter_active;
+    plan.dedicated_vcf_recode = supported_outputs && !plan.any_site_stat &&
+        ((options.output_recode && !options.output_recode_vcf_gz &&
+          plan.genotype_filter_active) ||
+         (plan.input_format == "BCF" && options.output_recode_vcf_gz &&
+          !options.output_recode && options.input_backend == vcftools_ng::input::Backend::automatic &&
+          options.chromosomes_to_keep.empty() && options.chromosomes_to_exclude.empty() &&
+          options.start_position == -1 && options.end_position == std::numeric_limits<int>::max()));
     if (!supported_outputs) {
         reject("one or more requested analyses require the general "
                "compatibility pipeline");
@@ -897,14 +912,15 @@ THREAD BUDGET:
   on more than N cores. HTSlib decode, filtering/statistics, BGZF or BCF output,
   serialization, and coordination share this CPU budget. Automatic mode intersects
   scheduler, affinity, cgroup, and hardware limits. The usual automatic cap
-  is 128. A single large indexed BGZF --counts run on fast storage may use
+  is 128. A single large BGZF --counts run on fast storage may use
   complete SMT pairs on Linux, up to 192 logical CPUs.
   On Linux, concurrent runs by the same user with the same inherited CPU
   set and allocation prefer separate physical cores and local NUMA nodes.
-  Default jobs share the available budget. Indexed statistics can adapt at
+  Default jobs share the available budget. Parallel statistics can adapt at
   shard boundaries. No extra launcher or memory binding is required.
   Explicit N is not capped at 128 but is reduced to the effective allocation.
   Concurrent runs can change placement without reducing explicit budgets.
+  An ordered writer can saturate before N readers are needed.
   Allocation grows conservatively on large hosts; useful scaling still
   depends on the input format, workload, and storage.
 
@@ -1947,10 +1963,7 @@ void log_run_plan(const Options& options) {
     const auto input_size =
         std::filesystem::file_size(options.input, size_error);
     std::cerr << "Input: " << options.input << "\n"
-              << "Input format: "
-              << vcftools_ng::input::describe_input_format(
-                     options.input)
-              << "\n"
+              << "Input format: " << options.input_format << "\n"
               << "Input size: ";
     if (size_error) {
         std::cerr << "unavailable (" << size_error.message() << ")\n";
@@ -1958,9 +1971,7 @@ void log_run_plan(const Options& options) {
         std::cerr << input_size << " bytes\n";
     }
     std::cerr
-        << "Storage: "
-        << vcftools_ng::input::describe_storage(options.input)
-        << "\n"
+        << "Storage: " << options.storage << "\n"
         << "Requested threads: " << options.requested_threads << "\n"
         << "Effective threads: " << options.threads << "\n"
         << "Batch size: " << options.batch_size << "\n\n"
@@ -2285,14 +2296,19 @@ class DeterministicBgzfWriter {
 public:
     DeterministicBgzfWriter(
         const std::string& path, unsigned compression_threads,
-        std::size_t blocks_per_worker = 2, bool grow_on_demand = false)
+        vcftools_ng::resources::BgzfQueue queue = {},
+        bool grow_on_demand = false,
+        const vcftools_ng::input::AutomaticCpu* placement = nullptr)
         : final_path_(path),
           output_(
               vcftools_ng::output::stage_path(path),
               std::ios::binary | std::ios::trunc),
-          maximum_in_flight_(
-              std::max<std::size_t>(
-                  4, std::max(1u, compression_threads) * blocks_per_worker)),
+          blocks_per_job_(queue.blocks_per_job),
+          separate_writer_(queue.separate_writer),
+          assist_on_wait_(queue.assist_on_wait),
+          placement_(placement),
+          slots_(compression_threads ? std::max<std::size_t>(
+                     4, std::size_t{compression_threads} * queue.jobs_per_worker) : 1),
           compression_threads_(compression_threads) {
         if (!output_) {
             fail("Could not open BGZF output: " + path);
@@ -2335,19 +2351,51 @@ public:
         return workers_.size();
     }
 
+    unsigned started_writers() const noexcept {
+        return writer_.has_value() ? 1 : 0;
+    }
+
     void append(const void* data, std::size_t length) {
         rethrow_failure();
         const auto* bytes = static_cast<const uint8_t*>(data);
+        const auto capacity = blocks_per_job_ * kBlockSize;
         while (length > 0) {
+            if (current_.capacity() < capacity) {
+                current_.reserve(capacity);
+            }
             const std::size_t count =
-                std::min(length, kBlockSize - current_.size());
+                std::min(length, capacity - current_.size());
             current_.insert(
                 current_.end(), bytes, bytes + count);
             bytes += count;
             length -= count;
-            if (current_.size() == kBlockSize) {
-                enqueue_current();
+            if (current_.size() == capacity) {
+                enqueue_job();
             }
+        }
+    }
+
+    // A wide pool can read whole jobs directly from the finished shard.
+    // Keep block boundaries independent of the shard cuts by copying the
+    // two partial ends through the ordinary accumulator.
+    void append_batch(std::string& text) {
+        const auto capacity = blocks_per_job_ * kBlockSize;
+        const auto first = current_.empty() ? 0 : capacity - current_.size();
+        // Avoid retaining large, mostly unused buffers for sparse filters.
+        if (!separate_writer_ || text.size() < first + capacity ||
+            text.capacity() / 4 > text.size()) {
+            append(text.data(), text.size());
+            return;
+        }
+        append(text.data(), first);
+        auto owner = std::make_shared<const std::string>(std::move(text));
+        auto pos = first;
+        while (owner->size() - pos >= capacity) {
+            enqueue_job(owner, pos);
+            pos += capacity;
+        }
+        if (pos < owner->size()) {
+            append(owner->data() + pos, owner->size() - pos);
         }
     }
 
@@ -2359,17 +2407,24 @@ public:
         finished_ = true;
         try {
             if (!current_.empty()) {
-                enqueue_current();
+                enqueue_job();
             }
-            enqueue(std::vector<uint8_t>{});
+            enqueue_job();  // The empty BGZF terminator is ordered too.
             signal_producer_done();
+            if (assist_on_wait_) {
+                while (drain_one()) {}
+            }
         } catch (...) {
             record_failure(std::current_exception());
             signal_producer_done();
         }
         join_threads();
-        if (compression_threads_ > 0) {
-            drain_completed(true);
+        if (placement_skips_) {
+            std::cerr << "BGZF output workers retaining inherited CPUs: "
+                      << placement_skips_.load() << '\n';
+        }
+        while (next_write_id_ < next_job_id_) {
+            drain_one();
         }
         output_.close();
         rethrow_failure();
@@ -2382,9 +2437,16 @@ private:
     static constexpr std::size_t kBlockSize = 0xff00;
     static constexpr std::size_t kMaximumBlockSize = 0x10000;
 
-    struct Job {
-        std::size_t id = 0;
+    // One producer publishes jobs. A slot belongs to one compressor until
+    // it publishes a nonzero size. Exactly one ordered consumer writes it
+    // before the producer may reuse it. Payloads grow on first use.
+    struct alignas(64) Slot {
         std::vector<uint8_t> input;
+        std::vector<uint8_t> output;
+        std::shared_ptr<const std::string> owner;
+        std::size_t offset = 0;
+        std::size_t blocks = 0;
+        std::size_t bytes = 0;
     };
 
     static void put_u16(uint8_t* output, uint16_t value) {
@@ -2431,13 +2493,12 @@ private:
         bool initialised_ = false;
     };
 
-    static std::vector<uint8_t> compress_block(
-        const std::vector<uint8_t>& input,
-        CompressionContext& context) {
+    static std::size_t compress_block(
+        std::span<const uint8_t> input,
+        CompressionContext& context, std::span<uint8_t> output) {
         static constexpr std::array<uint8_t, 18> header{
             31, 139, 8, 4, 0, 0, 0, 0, 0, 255, 6, 0,
             66, 67, 2, 0, 0, 0};
-        std::vector<uint8_t> output(kMaximumBlockSize);
         std::copy(header.begin(), header.end(), output.begin());
 
         z_stream& stream = context.reset();
@@ -2467,18 +2528,32 @@ private:
         put_u32(
             output.data() + compressed_size - 4,
             static_cast<uint32_t>(input.size()));
-        output.resize(compressed_size);
-        return output;
+        return compressed_size;
     }
 
-    void enqueue_current() {
-        std::vector<uint8_t> full;
-        full.swap(current_);
-        current_.reserve(kBlockSize);
-        enqueue(std::move(full));
+    static std::size_t block_count(std::size_t size) noexcept {
+        // Even an empty job produces a block (the BGZF terminator).
+        return std::max<std::size_t>(1, (size + kBlockSize - 1) / kBlockSize);
     }
 
-    void enqueue(std::vector<uint8_t> input) {
+    static std::size_t compress_job(
+        std::span<const uint8_t> input, CompressionContext& context,
+        std::vector<uint8_t>& output) {
+        // Only scheduling is batched. Reset deflate, CRC and BSIZE at
+        // each original boundary so the byte stream is independent of N.
+        output.resize(block_count(input.size()) * kMaximumBlockSize);
+        std::size_t written = 0;
+        do {
+            const auto n = std::min(input.size(), kBlockSize);
+            written += compress_block(input.first(n), context,
+                                      {output.data() + written, kMaximumBlockSize});
+            input = input.subspan(n);
+        } while (!input.empty());
+        return written;
+    }
+
+    void enqueue_job(const std::shared_ptr<const std::string>& owner = {},
+                     std::size_t offset = 0) {
         if (compression_threads_ == 0) {
             if (fail_compressor_after_jobs_ &&
                 completed_compression_jobs_.fetch_add(
@@ -2486,28 +2561,50 @@ private:
                     *fail_compressor_after_jobs_) {
                 fail("Injected BGZF compressor failure");
             }
-            write_block(compress_block(input, *synchronous_context_));
+            auto& output = slots_.front().output;
+            const auto bytes = compress_job(current_, *synchronous_context_, output);
+            write_job({output.data(), bytes}, block_count(current_.size()));
+            current_.clear();
             return;
         }
-        std::unique_lock lock(mutex_);
-        while (failure_ == nullptr &&
-               in_flight_ >= maximum_in_flight_) {
-            if (completed_.contains(next_write_id_)) {
-                lock.unlock();
-                drain_completed(false);
-                lock.lock();
+        // For a short output the caller drains the ring at finish(). Only
+        // a full ring on a wide pool warrants a separate output thread.
+        if (!writer_ && next_job_id_ >= slots_.size()) {
+            if (separate_writer_) {
+                writer_.emplace([this] {
+                    try {
+                        // The optional writer owns the slot after the
+                        // compressor budget, regardless of current growth.
+                        place_output_worker(compression_threads_);
+                        while (drain_one()) {}
+                    } catch (...) {
+                        record_failure(std::current_exception());
+                    }
+                });
             } else {
-                completed_available_.wait(lock);
+                drain_one();
             }
+        }
+        std::unique_lock lock(mutex_);
+        if (writer_) {
+            space_available_.wait(lock, [&] {
+                return failure_ || next_job_id_ - next_write_id_ < slots_.size();
+            });
         }
         if (failure_) {
             std::rethrow_exception(failure_);
         }
         const bool grow = vcftools_ng::resources::grow_bgzf_pool(
-            workers_.size(), compression_threads_, next_job_id_,
-            pending_.size(), input.empty());
-        pending_.push_back(Job{next_job_id_++, std::move(input)});
-        ++in_flight_;
+            workers_.size(), compression_threads_, next_job_id_ * blocks_per_job_,
+            (next_job_id_ - next_compress_id_) * blocks_per_job_, !owner && current_.empty());
+        auto& slot = slots_[next_job_id_++ % slots_.size()];
+        if (owner) {
+            slot.owner = owner;
+            slot.offset = offset;
+        } else {
+            current_.swap(slot.input);
+            current_.clear();
+        }
         lock.unlock();
         work_available_.notify_one();
         // Only the producer modifies workers_. If a launch throws, finish()
@@ -2524,54 +2621,73 @@ private:
                 fail("Injected thread startup failure in bgzf");
             }
         }
-        workers_.emplace_back([this] { compression_worker(); });
+        workers_.emplace_back([this, ordinal = workers_.size()] {
+            compression_worker(ordinal);
+        });
     }
 
-    void compression_worker() {
+    void place_output_worker(std::size_t ordinal) noexcept {
+        if (placement_ && !placement_->enter_output_group(ordinal)) {
+            placement_skips_.fetch_add(1, std::memory_order_relaxed);
+        }
+    }
+
+    // Each id is claimed under mutex_ by exactly one thread. Neither
+    // deflate nor file I/O holds the queue mutex.
+    void compress_slot(std::size_t id, CompressionContext& context) {
+        if (fail_compressor_after_jobs_ &&
+            completed_compression_jobs_.fetch_add(1, std::memory_order_relaxed) >=
+                *fail_compressor_after_jobs_) {
+            fail("Injected BGZF compressor failure");
+        }
+        auto& slot = slots_[id % slots_.size()];
+        const auto input = slot.owner
+            ? std::span<const uint8_t>(
+                  reinterpret_cast<const uint8_t*>(slot.owner->data() + slot.offset),
+                  blocks_per_job_ * kBlockSize)
+            : std::span<const uint8_t>(slot.input);
+        const auto bytes = compress_job(input, context, slot.output);
+        const auto blocks = block_count(input.size());
+        slot.owner.reset();
+        bool ready;
+        {
+            std::lock_guard lock(mutex_);
+            slot.blocks = blocks;
+            slot.bytes = bytes;
+            ready = id == next_write_id_;
+        }
+        if (ready) {
+            completed_available_.notify_one();
+        }
+    }
+
+    void compression_worker(std::size_t ordinal) {
         try {
+            place_output_worker(ordinal);
             CompressionContext context;
             while (true) {
-                Job job;
+                std::size_t id;
                 {
                     std::unique_lock lock(mutex_);
                     work_available_.wait(lock, [&] {
                         return failure_ != nullptr ||
-                               !pending_.empty() || producer_done_;
+                               next_compress_id_ < next_job_id_ || producer_done_;
                     });
-                    if (failure_) {
+                    if (failure_ || next_compress_id_ == next_job_id_) {
                         return;
                     }
-                    if (pending_.empty()) {
-                        if (producer_done_) {
-                            return;
-                        }
-                        continue;
-                    }
-                    job = std::move(pending_.front());
-                    pending_.pop_front();
+                    id = next_compress_id_++;
                 }
-                if (fail_compressor_after_jobs_ &&
-                    completed_compression_jobs_.fetch_add(
-                        1, std::memory_order_relaxed) >=
-                        *fail_compressor_after_jobs_) {
-                    fail("Injected BGZF compressor failure");
-                }
-                auto compressed = compress_block(job.input, context);
-                {
-                    std::lock_guard lock(mutex_);
-                    completed_.emplace(
-                        job.id, std::move(compressed));
-                }
-                completed_available_.notify_one();
+                compress_slot(id, context);
             }
         } catch (...) {
             record_failure(std::current_exception());
         }
     }
 
-    void write_block(const std::vector<uint8_t>& block) {
+    void write_job(std::span<const uint8_t> block, std::size_t count) {
         if (fail_writer_after_blocks_ &&
-            written_blocks_ >= *fail_writer_after_blocks_) {
+            written_blocks_ + count > *fail_writer_after_blocks_) {
             fail("Injected BGZF writer failure");
         }
         output_.write(
@@ -2580,39 +2696,42 @@ private:
         if (!output_) {
             fail("Could not write deterministic BGZF block");
         }
-        ++written_blocks_;
+        written_blocks_ += count;
     }
 
-    void drain_completed(bool all) {
-        while (next_write_id_ < total_jobs_ || !producer_done_ || !all) {
-            std::vector<uint8_t> block;
-            {
-                std::unique_lock lock(mutex_);
-                if (all) {
-                    completed_available_.wait(lock, [&] {
-                        return failure_ != nullptr ||
-                               completed_.contains(next_write_id_) ||
-                               (producer_done_ &&
-                                next_write_id_ == total_jobs_);
-                    });
-                }
-                if (failure_) {
-                    std::rethrow_exception(failure_);
-                }
-                auto found = completed_.find(next_write_id_);
-                if (found == completed_.end()) {
-                    return;
-                }
-                block = std::move(found->second);
-                completed_.erase(found);
-                --in_flight_;
-                ++next_write_id_;
+    bool drain_one() {
+        std::unique_lock lock(mutex_);
+        auto& slot = slots_[next_write_id_ % slots_.size()];
+        // Only the producer calls drain_one in cooperative mode. While
+        // waiting for the head, deflate one pending job with its own
+        // context. The job must still be written in submission order.
+        if (assist_on_wait_ && !slot.bytes && !failure_ && next_compress_id_ < next_job_id_) {
+            const auto id = next_compress_id_++;
+            lock.unlock();
+            if (!synchronous_context_) {
+                synchronous_context_ = std::make_unique<CompressionContext>();
             }
-            write_block(block);
-            if (!all) {
-                return;
-            }
+            compress_slot(id, *synchronous_context_);
+            lock.lock();
         }
+        completed_available_.wait(lock, [&] {
+            return failure_ || slot.bytes != 0 ||
+                   (producer_done_ && next_write_id_ == next_job_id_);
+        });
+        if (failure_) {
+            std::rethrow_exception(failure_);
+        }
+        if (!slot.bytes) {
+            return false;
+        }
+        lock.unlock();
+        write_job({slot.output.data(), slot.bytes}, slot.blocks);
+        lock.lock();
+        slot.bytes = 0;
+        ++next_write_id_;
+        lock.unlock();
+        space_available_.notify_one();
+        return true;
     }
 
     void record_failure(std::exception_ptr failure) {
@@ -2624,21 +2743,22 @@ private:
         }
         work_available_.notify_all();
         completed_available_.notify_all();
-        slot_available_.notify_all();
+        space_available_.notify_one();
     }
 
     void signal_producer_done() noexcept {
         {
             std::lock_guard lock(mutex_);
             producer_done_ = true;
-            total_jobs_ = next_job_id_;
         }
         work_available_.notify_all();
         completed_available_.notify_all();
-        slot_available_.notify_all();
     }
 
     void join_threads() noexcept {
+        if (writer_ && writer_->joinable()) {
+            writer_->join();
+        }
         for (auto& worker : workers_) {
             if (worker.joinable()) {
                 worker.join();
@@ -2670,13 +2790,17 @@ private:
     std::string final_path_;
     std::ofstream output_;
     std::vector<uint8_t> current_;
-    std::size_t maximum_in_flight_ = 0;
+    const std::size_t blocks_per_job_;
+    const bool separate_writer_;
+    const bool assist_on_wait_;
+    const vcftools_ng::input::AutomaticCpu* const placement_;
+    std::atomic<unsigned> placement_skips_{0};
+    std::vector<Slot> slots_;
     std::mutex mutex_;
     std::condition_variable work_available_;
     std::condition_variable completed_available_;
-    std::condition_variable slot_available_;
-    std::deque<Job> pending_;
-    std::map<std::size_t, std::vector<uint8_t>> completed_;
+    std::condition_variable space_available_;
+    std::optional<std::thread> writer_;
     std::vector<std::thread> workers_;
     std::unique_ptr<CompressionContext> synchronous_context_;
     std::exception_ptr failure_;
@@ -2684,9 +2808,8 @@ private:
     std::optional<std::uint64_t> fail_writer_after_blocks_;
     std::atomic<std::uint64_t> completed_compression_jobs_{0};
     std::size_t next_job_id_ = 0;
+    std::size_t next_compress_id_ = 0;
     std::size_t next_write_id_ = 0;
-    std::size_t total_jobs_ = 0;
-    std::size_t in_flight_ = 0;
     std::size_t written_blocks_ = 0;
     unsigned compression_threads_ = 0;
     bool producer_done_ = false;
@@ -4494,37 +4617,75 @@ bool independent_bcf_statistics(const Options& o, const QueryPlan& plan) {
         !o.output_genotype_r2 && !o.output_pca && o.thin_distance == -1;
 }
 
-// Estimate work from a regular file and an existing index. Never read a
+// Estimate work from a regular file and any existing index. Never read a
 // stream or create a sidecar to decide how many CPUs to request.
 vcftools_ng::input::ReaderHints reader_hints(const Options& o) {
-    if (o.threads_explicit || o.threads < 16 ||
+    if ((o.threads < 16 && !(o.input_format == "Plain VCF" && o.output_counts)) ||
         o.input_backend != vcftools_ng::input::Backend::automatic ||
         !o.chromosomes_to_keep.empty() || !o.chromosomes_to_exclude.empty() ||
         o.start_position != -1 || o.end_position != std::numeric_limits<int>::max() ||
         !o.positions_file.empty() || !o.exclude_positions_file.empty()) {
         return {};
     }
+    // A balanced startup mask may leave neither node large enough for
+    // the ordered text stage. Its later affinity can only shrink.
+    constexpr auto local = vcftools_ng::resources::ordered_text_readers;
+    const bool all_samples = o.samples_to_keep.empty() && o.samples_to_exclude.empty() &&
+        o.sample_keep_files.empty() && o.sample_exclude_files.empty();
+    const auto plan = compile_query_plan(o);
+    const bool counts_only = o.output_counts && !plan.need_recode &&
+        !o.output_freq && !o.output_freq2 && !o.output_missing_site && !o.output_site_depth &&
+        !o.output_site_mean_depth && !o.output_site_quality && !o.output_site_pi &&
+        o.pi_window_size == 0 && o.tajima_window_size == 0 && o.fst_population_files.empty();
+    if (all_samples && plan.fused_eligible && o.pi_window_size == 0 &&
+        o.tajima_window_size == 0 && o.fst_population_files.empty()) {
+        if (o.threads > local && (o.input_format == "BGZF VCF" || o.input_format == "Plain VCF") &&
+            o.output_recode && !o.output_recode_vcf_gz) {
+            return {.local_width = local};
+        }
+        if (o.input_format == "Plain VCF" && counts_only) {
+            std::error_code error;
+            const auto size = std::filesystem::file_size(o.input, error);
+            if (!error) {
+                const auto n = vcftools_ng::resources::short_count_readers(size);
+                return {.short_count_readers = n,
+                        .mapped_counts = size && size <= vcftools_ng::resources::automatic_mapping_bytes,
+                        .spread_counts = o.storage == "non-rotational" &&
+                            size > vcftools_ng::resources::automatic_mapping_bytes,
+                        .cache = o.storage == "non-rotational" && o.threads > 1
+                            ? vcftools_ng::count_cache(o.input, size) : vcftools_ng::input::CountCache{}};
+            }
+        }
+    }
+    if (o.threads_explicit && o.threads < o.available.count) {
+        return {};
+    }
     // Repeated affinity changes on short scans cost more than they save.
     constexpr std::uintmax_t mib = 1024 * 1024;
     std::error_code ec;
     const auto bytes = std::filesystem::file_size(o.input, ec);
-    if (ec || bytes == 0 ||
-        !(std::filesystem::is_regular_file(o.input + ".tbi", ec) ||
-          std::filesystem::is_regular_file(o.input + ".csi", ec))) {
+    if (ec || bytes == 0 || !std::filesystem::is_regular_file(o.input, ec)) {
         return {};
     }
-    const auto plan = compile_query_plan(o);
+    const bool indexed = std::filesystem::is_regular_file(o.input + ".tbi", ec) ||
+                         std::filesystem::is_regular_file(o.input + ".csi", ec);
+    if (!indexed && !o.output_counts) {
+        return {};
+    }
     const bool bgzf = plan.fused_eligible && !plan.need_recode &&
                       plan.input_format == "BGZF VCF";
-    const bool smt = bgzf && o.requested_threads >= 64 && o.requested_threads <= 192 &&
-        bytes >= 64 * mib * o.requested_threads && o.output_counts && !o.output_freq &&
+    const bool smt = bgzf && o.available.count >= 64 && o.available.count <= 192 &&
+        bytes >= 64 * mib * o.available.count && o.output_counts && !o.output_freq &&
         !o.output_freq2 && !o.output_missing_site && !o.output_site_quality &&
-        !o.output_site_pi && o.samples_to_keep.empty() && o.samples_to_exclude.empty() &&
-        o.sample_keep_files.empty() && o.sample_exclude_files.empty() &&
+        !o.output_site_pi && all_samples &&
         !plan.need_dp && !plan.need_gq && !plan.need_ft && !plan.frequency_filter_active &&
-        vcftools_ng::input::describe_storage(o.input) == "non-rotational";
-    const bool adaptive = bgzf || independent_bcf_statistics(o, plan);
-    return {smt ? o.requested_threads : 0, adaptive, adaptive && bytes >= 8 * mib * o.threads};
+        o.storage == "non-rotational";
+    const bool adaptive = bgzf || (indexed && independent_bcf_statistics(o, plan));
+    const bool elastic = adaptive && bytes >= 8 * mib * o.threads;
+    const bool plan_count_ranges = bgzf && !indexed && !elastic && !o.threads_explicit &&
+        bytes >= 64 * mib && all_samples && counts_only;
+    return {.count_smt_budget = smt ? o.available.count : 0,
+            .adaptive = adaptive, .elastic = elastic, .plan_count_ranges = plan_count_ranges};
 }
 
 struct SiteText {
@@ -4658,7 +4819,9 @@ public:
     Outputs(
         const Options& options, bcf_hdr_t* header,
         bool sample_selection_active,
-        vcftools_ng::resources::GenericOutputPlan resources)
+        vcftools_ng::resources::GenericOutputPlan resources,
+        unsigned statistics_writers,
+        const vcftools_ng::input::AutomaticCpu* placement)
         : options_(options),
           output_header_(header),
           resources_(resources),
@@ -4701,6 +4864,26 @@ public:
         if (options.output_site_mean_depth) {
             mean_depth_ = open(".ldepth.mean");
             mean_depth_ << "CHROM\tPOS\tMEAN_DEPTH\tVAR_DEPTH\n";
+        }
+        // One owner per output stream. Headers are already in order.
+        // The last one or two enabled files stay with the caller.
+        const auto add = [&](std::ofstream& stream, SiteText SiteTextBlock::* field) {
+            if (stream.is_open()) {
+                statistics_[statistics_count_++] = {&stream, field};
+            }
+        };
+        add(freq_, &SiteTextBlock::freq);
+        add(counts_, &SiteTextBlock::counts);
+        add(missing_, &SiteTextBlock::missing);
+        add(depth_, &SiteTextBlock::depth);
+        add(mean_depth_, &SiteTextBlock::mean_depth);
+        if (2 * statistics_writers > statistics_count_) {
+            fail("Invalid statistics writer allocation");
+        }
+        for (unsigned i = 0; i < statistics_writers; ++i) {
+            statistics_writers_.push_back(
+                std::make_unique<vcftools_ng::output::StatisticsWriter>(
+                    *statistics_[2 * i].stream, *statistics_[2 * i + 1].stream));
         }
         if (options.output_individual_depth) {
             individual_depth_ = open(".idepth");
@@ -4804,7 +4987,9 @@ public:
                 recode_vcf_gz_ =
                     std::make_unique<DeterministicBgzfWriter>(
                         options.output_prefix + ".recode.vcf.gz",
-                        resources_.vcf_compression_threads);
+                        resources_.vcf_compression_threads,
+                        resources_.vcf_queue,
+                        resources_.grow_vcf, placement);
                 recode_vcf_gz_->append(header_text.data(), header_text.size());
             }
             if (options.output_recode && !*recode_stream_) {
@@ -4848,20 +5033,25 @@ public:
         recode_batch_.clear();
     }
 
-    void write_block(const SiteTextBlock& block) {
-        const auto put = [](std::ostream& out, const SiteText& data) {
-            if (!data.bytes.empty()) {
-                out.write(data.bytes.data(), static_cast<std::streamsize>(data.bytes.size()));
+    void write_block(SiteTextBlock& block) {
+        const auto text = [&](std::size_t i) -> std::string& {
+            return (block.*statistics_[i].field).bytes;
+        };
+        std::size_t i = 0;
+        for (auto& writer : statistics_writers_) {
+            writer->submit(std::move(text(i)), std::move(text(i + 1)));
+            i += 2;
+        }
+        for (; i < statistics_count_; ++i) {
+            const auto& data = text(i);
+            if (!data.empty()) {
+                auto& out = *statistics_[i].stream;
+                out.write(data.data(), static_cast<std::streamsize>(data.size()));
                 if (!out) {
                     fail("Could not write statistics block");
                 }
             }
-        };
-        put(freq_, block.freq);
-        put(counts_, block.counts);
-        put(missing_, block.missing);
-        put(depth_, block.depth);
-        put(mean_depth_, block.mean_depth);
+        }
     }
 
     void write(const SiteResult& result,
@@ -5043,7 +5233,14 @@ public:
             }
         }
         if (options_.output_recode || options_.output_recode_vcf_gz) {
-            recode_batch_.append(result.recode_line);
+            // The dedicated BCF-to-BGZF path already commits ordered rows.
+            // Fill the wide compressor's accumulator without first copying
+            // every line into a second, batch-sized string.
+            if (resources_.vcf_queue.separate_writer && !options_.output_recode) {
+                recode_vcf_gz_->append(result.recode_line.data(), result.recode_line.size());
+            } else {
+                recode_batch_.append(result.recode_line);
+            }
         }
         if (options_.output_recode_bcf) {
             recode_bcf_->write(output_header_, result.output_record);
@@ -5055,6 +5252,9 @@ public:
             return;
         }
         finished_ = true;
+        for (auto& writer : statistics_writers_) {
+            writer->finish();
+        }
         for (std::size_t sample = 0; sample < sample_names_.size();
              ++sample) {
             if (options_.output_individual_depth) {
@@ -5101,6 +5301,9 @@ public:
         }
         if (recode_vcf_gz_) {
             recode_vcf_gz_->finish();
+            std::cerr << "Output compression threads: "
+                      << recode_vcf_gz_->started_workers() << '\n'
+                      << "BGZF writer threads: " << recode_vcf_gz_->started_writers() << '\n';
         }
         if (recode_stream_ != nullptr) {
             recode_stream_->flush();
@@ -5791,6 +5994,14 @@ private:
     vcftools_ng::OrderedSiteValidator ordered_sites_;
     std::vector<LdSite> ld_sites_;
     bool finished_ = false;
+    struct StatisticFile {
+        std::ostream* stream;
+        SiteText SiteTextBlock::* field;
+    };
+    std::array<StatisticFile, 5> statistics_{};
+    std::size_t statistics_count_ = 0;
+    // Destroy writers before their streams on cancellation.
+    std::vector<std::unique_ptr<vcftools_ng::output::StatisticsWriter>> statistics_writers_;
 };
 
 struct PipelineSummary {
@@ -5803,10 +6014,12 @@ public:
     OrderedCommitter(
         const Options& options, bcf_hdr_t* output_header,
         bool sample_selection_active,
-        vcftools_ng::resources::GenericOutputPlan resources)
+        vcftools_ng::resources::GenericOutputPlan resources,
+        unsigned statistics_writers,
+        const vcftools_ng::input::AutomaticCpu* placement)
         : outputs_(
               options, output_header, sample_selection_active,
-              resources),
+              resources, statistics_writers, placement),
           thin_selector_(options.thin_distance) {}
 
     void commit(std::vector<SiteResult>& results,
@@ -5828,7 +6041,7 @@ public:
         outputs_.end_batch();
     }
 
-    void commit_block(const SiteTextBlock& block, std::size_t records) {
+    void commit_block(SiteTextBlock& block, std::size_t records) {
         summary_.total += records;
         summary_.kept += block.kept;
         outputs_.write_block(block);
@@ -7214,6 +7427,7 @@ int run(const Options& options, vcftools_ng::input::AutomaticCpu* jobs) {
             .start_position = -1,
             .end_position = std::numeric_limits<int>::max(),
             .jobs = jobs,
+            .checked_index = options.checked_index,
         };
         std::ofstream fast_recode_plain;
         std::ostream* fast_recode_stream = nullptr;
@@ -7232,23 +7446,40 @@ int run(const Options& options, vcftools_ng::input::AutomaticCpu* jobs) {
             }
         }
         if (text_vcf && options.output_recode_vcf_gz) {
-            const bool plain_to_bgzf_only =
-                input_format == "Plain VCF" && !options.output_recode &&
+            const bool parallel_to_bgzf_only =
+                (input_format == "Plain VCF" || input_format == "BGZF VCF") &&
+                !options.output_recode &&
                 !query_plan.any_site_stat;
+            // Select CPUs before creating the writer so its workers inherit
+            // the same physical-core mask as the parallel readers.
+            if (parallel_to_bgzf_only && jobs &&
+                options.input_backend == vcftools_ng::input::Backend::automatic) {
+                fast_options.total_threads = jobs->physical_readers(options.threads);
+            }
             fused_bgzf_resources =
                 vcftools_ng::resources::plan_fused_bgzf_recode(
-                    options.threads, plain_to_bgzf_only);
+                    fast_options.total_threads, parallel_to_bgzf_only);
+            fast_options.active_background_threads =
+                fused_bgzf_resources->compression_threads +
+                fused_bgzf_resources->queue.separate_writer;
+            const bool spread = parallel_to_bgzf_only && jobs &&
+                options.input_backend == vcftools_ng::input::Backend::automatic &&
+                fused_bgzf_resources->queue.separate_writer &&
+                jobs->spread_text_output(fast_options.active_background_threads);
+            if (spread) {
+                std::cerr << "BGZF text output CPU targets: "
+                          << fast_options.active_background_threads << '\n';
+            }
             fast_recode_bgzf =
                 std::make_unique<DeterministicBgzfWriter>(
                     options.output_prefix + ".recode.vcf.gz",
                     fused_bgzf_resources->compression_threads,
-                    fused_bgzf_resources->blocks_per_worker,
-                    fused_bgzf_resources->grow_on_demand);
-            fast_options.active_background_threads =
-                fused_bgzf_resources->compression_threads;
+                    fused_bgzf_resources->queue,
+                    fused_bgzf_resources->grow_on_demand,
+                    spread ? jobs : nullptr);
         }
         const auto fast_recode_sink =
-            [&](std::string_view text) {
+            [&](std::string& text) {
                 if (fast_recode_stream != nullptr) {
                     fast_recode_stream->write(
                         text.data(),
@@ -7258,8 +7489,7 @@ int run(const Options& options, vcftools_ng::input::AutomaticCpu* jobs) {
                     }
                 }
                 if (fast_recode_bgzf) {
-                    fast_recode_bgzf->append(
-                        text.data(), text.size());
+                    fast_recode_bgzf->append_batch(text);
                 }
         };
         const std::uint16_t fast_capabilities =
@@ -7320,6 +7550,9 @@ int run(const Options& options, vcftools_ng::input::AutomaticCpu* jobs) {
                     ? std::optional<unsigned>(
                           fused_bgzf_resources->stream_thread_budget)
                     : std::nullopt,
+            .compression_worker_budget =
+                fused_bgzf_resources && fused_bgzf_resources->grow_on_demand
+                    ? fused_bgzf_resources->compression_threads : 0u,
             .positions_file = options.positions_file,
             .exclude_positions_file =
                 options.exclude_positions_file,
@@ -7410,7 +7643,7 @@ int run(const Options& options, vcftools_ng::input::AutomaticCpu* jobs) {
                         : " (auto from " +
                               detected_threads.source +
                               (options.threads > kAutomaticThreadCap
-                                   ? ", full SMT for large indexed counts)"
+                                   ? ", full SMT for large BGZF counts)"
                                    : detected_threads.count > kAutomaticThreadCap
                                    ? ", capped at 128)"
                                    : ")"))
@@ -7448,6 +7681,9 @@ int run(const Options& options, vcftools_ng::input::AutomaticCpu* jobs) {
                 << "Output compression threads: "
                 << (fast_recode_bgzf ? fast_recode_bgzf->started_workers() : 0)
                 << "\n"
+                << "BGZF writer threads: "
+                << (fast_recode_bgzf ? fast_recode_bgzf->started_writers() : 0)
+                << "\n"
                 << "Coordinator threads: "
                 << (fused_bgzf_resources.has_value()
                         ? fused_bgzf_resources->coordinator_threads
@@ -7479,14 +7715,15 @@ int run(const Options& options, vcftools_ng::input::AutomaticCpu* jobs) {
               << query_plan.fallback_reason << "\n";
     const auto input_planning_start =
         std::chrono::steady_clock::now();
+    const bool bcf_to_bgzf = query_plan.dedicated_vcf_recode && options.output_recode_vcf_gz;
+    const auto output_budget = bcf_to_bgzf && jobs
+        ? jobs->physical_readers(options.threads) : options.threads;
+    const auto output_resources = vcftools_ng::resources::plan_generic_outputs(
+        output_budget, options.output_recode_vcf_gz, options.output_recode_bcf, bcf_to_bgzf);
     vcftools_ng::input::SourceOptions source_options{
         .path = options.input,
         .requested_backend = options.input_backend,
-        .total_threads = vcftools_ng::resources::plan_generic_outputs(
-                             options.threads,
-                             options.output_recode_vcf_gz,
-                             options.output_recode_bcf)
-                             .pipeline_threads,
+        .total_threads = output_resources.pipeline_threads,
         .target_batch_records = options.batch_size,
         .parallel_safe = true,
         .workload =
@@ -7495,11 +7732,14 @@ int run(const Options& options, vcftools_ng::input::AutomaticCpu* jobs) {
                     options.output_recode_vcf_gz
                 ? vcftools_ng::input::WorkloadProfile::full_recode
                 : vcftools_ng::input::WorkloadProfile::general,
-        .filtered_plain_recode_only = query_plan.filtered_plain_recode_only,
+        .dedicated_vcf_recode = query_plan.dedicated_vcf_recode,
         .project_ld_gt = query_plan.ld_dosage_only && query_plan.text_vcf(),
         .bcf_site_stats = independent_bcf_statistics(options, query_plan) &&
                           !std::getenv("VCFTOOLS_NG_TEST_FAIL_READER_AFTER_BATCHES") &&
                           !std::getenv("VCFTOOLS_NG_TEST_FAIL_WORKER_AFTER_RECORDS"),
+        .statistics_files = static_cast<unsigned>(options.output_freq || options.output_freq2) +
+                            options.output_counts + options.output_missing_site +
+                            options.output_site_depth + options.output_site_mean_depth,
         .bcftools_path = options.bcftools_path,
         .active_background_threads = 0,
         .index_path = {},
@@ -7507,8 +7747,9 @@ int run(const Options& options, vcftools_ng::input::AutomaticCpu* jobs) {
         .start_position = options.start_position,
         .end_position = options.end_position,
         .jobs = jobs,
+        .checked_index = options.checked_index,
     };
-    source_options.output_workers = options.threads - source_options.total_threads;
+    source_options.output_workers = output_budget - source_options.total_threads;
     // Keep the selectors alive until the source joins all workers, including
     // on pipeline errors. Build them once even if auto falls back to stream.
     std::optional<SiteSelector> sites;
@@ -7555,10 +7796,6 @@ int run(const Options& options, vcftools_ng::input::AutomaticCpu* jobs) {
     bcf_hdr_t* header = source->header();
     validate_info_flag_filters(options, header);
     const auto& resources = source->resources();
-    const auto output_resources =
-        vcftools_ng::resources::plan_generic_outputs(
-            options.threads, options.output_recode_vcf_gz,
-            options.output_recode_bcf);
 
     const auto compute_label = source->uses_blocks()
         ? "fused" : std::to_string(resources.compute_threads);
@@ -7576,14 +7813,14 @@ int run(const Options& options, vcftools_ng::input::AutomaticCpu* jobs) {
                       : " (auto from " +
                             detected_threads.source +
                             (options.threads > kAutomaticThreadCap
-                                 ? ", full SMT for large indexed counts)"
+                                 ? ", full SMT for large BGZF counts)"
                                  : detected_threads.count > kAutomaticThreadCap
                                  ? ", capped at 128)"
                                  : ")"))
               << "\n"
               << "CPU affinity budget: " << options.threads
               << " CPUs\n"
-              << "Worker policy: stage workers share process CPU affinity\n"
+              << "Worker policy: stage workers stay within the process CPU budget\n"
               << "Stage concurrency: input "
               << resources.input_threads
               << ", HTSlib I/O " << resources.hts_io_threads
@@ -7624,10 +7861,11 @@ int run(const Options& options, vcftools_ng::input::AutomaticCpu* jobs) {
     std::cerr << "Selected samples: " << samples.count() << "\n";
     OrderedCommitter committer(
         options, samples.output_header(header), samples.active(),
-        output_resources);
+        output_resources, resources.statistics_writers, bcf_to_bgzf ? jobs : nullptr);
     log_stage_time("pipeline setup", pipeline_setup_start);
     if (source->uses_blocks()) {
         const auto mode = resources.bcf_statistics;
+        std::cerr << "Statistics writer budget: " << resources.statistics_writers << '\n';
         std::cerr << "Scheduler: "
                   << (mode == vcftools_ng::input::BcfStreamMode::ordinary ? "indexed" : "streaming")
                   << " BCF statistics blocks with ordered commit\n";
@@ -7706,9 +7944,15 @@ int main(int argc, char** argv) {
     try {
         Options options = parse_options(argc, argv);
         vcftools_ng::input::AutomaticCpu allocation;
-        const auto hints = reader_hints(options);
-        const auto cpus = allocation.allocate(
-            options.threads, options.available.count, options.threads_explicit, hints);
+        const auto cpus = allocation.allocate_with_hints(
+            options.threads, options.available.count, options.threads_explicit, [&] {
+                std::error_code error;
+                if (!std::filesystem::is_regular_file(options.input, error)) {
+                    return vcftools_ng::input::ReaderHints{};
+                }
+                inspect_input(options, true);
+                return reader_hints(options);
+            });
         if (!options.threads_explicit && !cpus.empty()) {
             options.threads = static_cast<unsigned>(cpus.size());
         }
@@ -7728,6 +7972,9 @@ int main(int argc, char** argv) {
         validate_output_destinations(options);
         validate_log_destination(options);
         try {
+            if (options.input_format.empty()) {
+                inspect_input(options);
+            }
             log_run_plan(options);
             const int result = run(options, &allocation);
             if (result == 0) {

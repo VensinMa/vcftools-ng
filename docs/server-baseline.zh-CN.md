@@ -4,6 +4,18 @@
 
 [冻结基线与版本路线](../benchmarks/results/server-20261226/README.zh-CN.md) · [交互曲线](../benchmarks/results/server-20261226/report.html) · [三轮汇总](../benchmarks/results/server-20261226/summary.tsv) · [逐次数据](../benchmarks/results/server-20261226/runs.tsv) · [环境和参数](../benchmarks/results/server-20261226/baseline.json)
 
+## 1.0.2-dev 的线程调度验证
+
+完整矩阵对应主测试版 `a90a394a`。随后加入的启动调度只对符合条件的大型 BGZF 计数生效，单独记录[当前源码的全量计数和重编码复核](../benchmarks/results/count-startup-20261231/README.zh-CN.md)。这两版均使用 v1.0.1 的打包环境，运行程序各有独立的 SHA-256。
+
+[实测结论](../benchmarks/results/threads-20261229/README.zh-CN.md) · [离线对照图](../benchmarks/results/threads-20261229/report.html) · [复现方法](../benchmarks/results/threads-20261229/method.zh-CN.md)
+
+默认命令和手动 `--threads 96` 交替运行，保留逐轮耗时和执行计划。对每个手动档，检查它相对所有更低线程档中最快一档的变化。默认任务启用完整 SMT 时，另与手动 192 线程核对计划。线程预算是允许使用的 CPU 上限。顺序输出已经饱和时，继续增加读取线程会多做分片和同步工作。
+
+双路服务器上，短时间的压缩输出可能在调度器完成线程迁移前就已结束。[独立检查](../benchmarks/results/threads-20261229/method.zh-CN.md#compression-spread)分别记录相同参数下的中位耗时、P90、两路 CPU 活动和实际线程分配。默认和手动预算使用同一规则。程序无需额外参数，也不改变内存策略。
+
+本机单任务对 SSD 上超过 8 GiB 的普通 VCF 做全文件计数时，程序优先选择分属不同三级缓存的物理核，最多使用两路各 32 个读取线程。默认和手动指定更大的预算都沿用这条规则。读取线程按完成进度领取分片，结果仍按输入顺序写入。230 万条记录的文件在 8 线程及以上使用 256 KiB 读取缓冲区，完整文件使用 1 MiB。[读取方式对照](../benchmarks/results/threads-20261229/method.zh-CN.md#count-windows)使用同一个程序，固定各档 CPU 集合和分片数，交替测量默认读法和强制只读映射。较小文件和样本子集沿用原有策略。
+
 ## v1.0.1
 
 [服务器实测与复核方法](../benchmarks/results/v101-20261227/README.zh-CN.md) · [四场景逐轮数据](../benchmarks/results/v101-20261227/qualification/runs.tsv) · [交互图表](../benchmarks/results/v101-20261227/report.html) · [技术记录](versions/v1.0.1.md)

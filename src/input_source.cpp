@@ -3,8 +3,10 @@
 #include "cpu_layout.h"
 #include "cpu_quota.h"
 #include "reader_gate.h"
+#include "resource_budget.h"
 #include "thread_start.h"
 
+#include <htslib/bgzf.h>
 #include <htslib/hts.h>
 #include <htslib/tbx.h>
 
@@ -46,6 +48,14 @@
 #include <unistd.h>
 
 namespace vcftools_ng::input {
+
+// A single successful probe can be reused within this invocation. The
+// automatic scheduler can run it while other commands are registering.
+struct CheckedIndex {
+    std::string path;
+    bool is_bcf;
+    struct stat input, index;
+};
 
 ResourcePlan plan_stream_resources(
     unsigned total_threads, bool compressed,
@@ -93,12 +103,12 @@ constexpr unsigned kBcfStatisticsConcurrency = 20;
 
 ResourcePlan plan_ordered_stream_resources(
     unsigned total_threads, bool compressed, bool bcf_stream,
-    bool filtered_plain_recode_only, bool bcf_site_stats,
-    bool regular_file) {
+    bool dedicated_vcf_recode, bool bcf_site_stats,
+    bool regular_file, unsigned output_workers) {
     ResourcePlan plan;
     plan.total_threads = std::max(1u, total_threads);
     plan.input_threads = 1;
-    if (bcf_stream && bcf_site_stats && !filtered_plain_recode_only) {
+    if (bcf_stream && bcf_site_stats && !dedicated_vcf_recode) {
         // At low widths avoid waking a compute pool for each tiny slice.
         // Account for the caller, optional record reader and the extra
         // HTSlib coordinator whenever parallel decompression is active.
@@ -122,7 +132,7 @@ ResourcePlan plan_ordered_stream_resources(
         plan.compute_threads = 0;
         return plan;
     }
-    const bool bcf_recode = compressed && bcf_stream && filtered_plain_recode_only;
+    const bool bcf_recode = compressed && bcf_stream && dedicated_vcf_recode;
     if (bcf_recode && plan.total_threads <= 3) {
         // A separate reader and committer would leave at most one worker.
         // The caller shares computation with its assistants between
@@ -151,7 +161,10 @@ ResourcePlan plan_ordered_stream_resources(
     // Parallel decompression also costs a queue coordinator.
     const unsigned stage_budget = concurrency - 2;
     if (bcf_recode) {
-        if (concurrency >= 8) {
+        // With a separate compression pool, a single inflater adds a
+        // coordinator but still leaves the whole input waiting on one
+        // worker. Decode inline until we can afford two inflaters.
+        if (concurrency >= (output_workers ? 9u : 8u)) {
             // Five decompressors keep up with 12 to 16 compute workers.
             plan.hts_io_threads = concurrency >= 20 ? 5u : (concurrency - 1u) / 4u;
         }
@@ -495,6 +508,33 @@ SidecarInspection inspect_sidecars(
     return result;
 }
 
+// Only reuse a single, unchanged, validated sidecar. Mixed pairs and
+// protected or newly installed files take the complete diagnostic path.
+SidecarInspection initial_sidecars(
+    const SourceOptions& options, bool is_bcf, bcf_hdr_t* header) {
+#if defined(__linux__)
+    const auto& check = options.checked_index;
+    if (check && check->is_bcf == is_bcf) {
+        const auto unchanged = [](const std::string& path, const struct stat& old) {
+            struct stat s{};
+            return stat(path.c_str(), &s) == 0 && s.st_dev == old.st_dev &&
+                   s.st_ino == old.st_ino && s.st_size == old.st_size &&
+                   s.st_ctim.tv_sec == old.st_ctim.tv_sec &&
+                   s.st_ctim.tv_nsec == old.st_ctim.tv_nsec;
+        };
+        const bool tbi = check->path.ends_with(".tbi");
+        const auto other = options.path + (tbi ? ".csi" : ".tbi");
+        if (check->path == options.path + (tbi ? ".tbi" : ".csi") &&
+            unchanged(options.path, check->input) && unchanged(check->path, check->index) &&
+            !path_entry_exists(other)) {
+            std::cerr << "Index probe: reused validation from CPU registration\n";
+            return {true, check->path, {check->path}, {}, {}};
+        }
+    }
+#endif
+    return inspect_sidecars(options.path, is_bcf, header);
+}
+
 std::string invalid_sidecar_summary(
     const SidecarInspection& inspection) {
     std::string result;
@@ -664,18 +704,8 @@ IndexBuildResult build_csi_index_impl(
             std::chrono::steady_clock::now()
                 .time_since_epoch()
                 .count());
-    // With parallel BGZF input, bcftools 1.24 creates the calling thread plus
-    // one queue coordinator plus the value supplied through --threads.  The
-    // waiting vcftools-ng caller and any already-live output workers also
-    // remain in the process tree.  Reserve all of them; for fewer than three
-    // available child slots, --threads 0 selects bcftools' serial indexer.
-    const unsigned child_slots =
-        options.total_threads > 1u + options.active_background_threads
-            ? options.total_threads - 1u -
-                  options.active_background_threads
-            : 1u;
-    const unsigned background_threads =
-        child_slots >= 3u ? child_slots - 2u : 0u;
+    const unsigned background_threads = resources::index_workers(
+        options.total_threads, options.active_background_threads, is_bcf);
     const std::string thread_count =
         std::to_string(background_threads);
 
@@ -878,8 +908,9 @@ ResourcePlan plan_resources(
     std::optional<bool> rotational = std::nullopt,
     bool page_cache_prefetched = false,
     bool bcf_stream = false,
-    bool filtered_plain_recode_only = false,
-    bool bcf_site_stats = false, bool regular_file = false) {
+    bool dedicated_vcf_recode = false,
+    bool bcf_site_stats = false, bool regular_file = false,
+    unsigned output_workers = 0) {
     ResourcePlan plan;
     plan.total_threads = std::max(1u, requested_threads);
     plan.storage_profile_known = rotational.has_value();
@@ -913,7 +944,7 @@ ResourcePlan plan_resources(
     } else {
         const ResourcePlan stream = plan_ordered_stream_resources(
             plan.total_threads, compressed_stream, bcf_stream,
-            filtered_plain_recode_only, bcf_site_stats, regular_file);
+            dedicated_vcf_recode, bcf_site_stats, regular_file, output_workers);
         plan.bcf_statistics = stream.bcf_statistics;
         plan.assisted_recode = stream.assisted_recode;
         plan.input_threads = stream.input_threads;
@@ -1303,13 +1334,18 @@ public:
         resources_ = plan_resources(
             options.total_threads, false, compressed, false,
             detect_rotational_storage(path_), false, bcf_stream,
-            options.filtered_plain_recode_only, options.bcf_site_stats, regular);
+            options.dedicated_vcf_recode, options.bcf_site_stats, regular,
+            options.output_workers);
         // All stream workers, including HTSlib's decompression pool,
         // inherit this placement. Keep the user's CPU ceiling unchanged.
         if (bcf_stream && compressed && resources_.input_threads == 1 && options.jobs) {
             unsigned width = 0;
-            if (options.filtered_plain_recode_only) {
+            if (options.dedicated_vcf_recode && !options.output_workers) {
                 width = kBcfRecodeConcurrency;
+            } else if (options.dedicated_vcf_recode &&
+                       options.jobs->split_recode(resources_.total_threads, options.output_workers)) {
+                std::cerr << "BCF stream CPUs on one NUMA node: " << resources_.total_threads
+                          << "\nBGZF output CPU group: " << options.output_workers << '\n';
             } else if (regular && resources_.bcf_statistics == BcfStreamMode::parallel) {
                 width = kBcfStatisticsConcurrency;
             }
@@ -1327,7 +1363,7 @@ public:
         header_ = read_header(input_.get(), path_);
         project_gt_ = options.project_ld_gt &&
                       format != nullptr && format->format == vcf;
-        reuse_records_ = (bcf_stream && compressed && options.filtered_plain_recode_only) ||
+        reuse_records_ = (bcf_stream && compressed && options.dedicated_vcf_recode) ||
             resources_.bcf_statistics == BcfStreamMode::read_ahead ||
             resources_.bcf_statistics == BcfStreamMode::parallel;
         fallback_reason_ = std::move(fallback_reason);
@@ -2549,6 +2585,9 @@ IndexedLayout build_indexed_layout(
         const auto windows = std::max<std::size_t>(1, layout.shards.size());
         const auto readers = std::min(windows, std::max<std::size_t>(4, (windows + 7) / 8));
         layout.resources.input_threads = std::min(input_threads, static_cast<unsigned>(readers));
+        layout.resources.statistics_writers = resources::statistics_writers(
+            layout.resources.input_threads, options.statistics_files);
+        layout.resources.input_threads -= layout.resources.statistics_writers;
     }
     // Aim for eight windows per reader. Limit competing decoders and
     // compute wakeups once ordered output becomes the limiting stage.
@@ -3027,7 +3066,7 @@ bool has_selective_region(const SourceOptions& options) {
 }
 
 AdaptiveIndexPolicy choose_index_policy(
-    const SourceOptions& options, bool is_bcf) {
+    const SourceOptions& options, bool is_bcf, bool fused_text = false) {
     if (options.requested_backend == Backend::indexed_regions) {
         return {
             true, true,
@@ -3078,6 +3117,14 @@ AdaptiveIndexPolicy choose_index_policy(
         return {
             false, false,
             "adaptive policy: one-thread BGZF recode avoids index overhead"};
+    }
+    // A fused reader decodes and computes each shard by itself. With
+    // two CPUs it can already use two independent inflaters. The ordered
+    // pipeline still needs room for a separate compute stage.
+    if (fused_text && options.total_threads >= 2) {
+        return {
+            true, false,
+            "adaptive policy: parallel fused BGZF statistics"};
     }
     if (options.total_threads >= 4) {
         return {
@@ -3286,7 +3333,8 @@ void enforce_cpu_budget(unsigned maximum_cpus, const std::vector<unsigned>& sele
         fail("VCFTOOLS_NG_CPU_PLACEMENT must be auto, compact or balanced");
     }
     const bool balance = mode == "balanced";
-    if (!selected.empty() && selected.size() == maximum_cpus &&
+    // A short count scan may reserve fewer CPUs than its explicit ceiling.
+    if (!selected.empty() && selected.size() <= maximum_cpus &&
         std::includes(allowed.begin(), allowed.end(), selected.begin(), selected.end())) {
         allowed = selected;
     } else if (allowed.size() > maximum_cpus) {
@@ -3300,18 +3348,7 @@ void enforce_cpu_budget(unsigned maximum_cpus, const std::vector<unsigned>& sele
         CPU_SET_S(cpu, bytes, limited);
     }
     if (!selected.empty()) {
-        std::cerr << "CPU allocation: ";
-        for (std::size_t i = 0; i < allowed.size(); ++i) {
-            const auto first = allowed[i];
-            std::cerr << (i ? "," : "") << first;
-            while (i + 1 < allowed.size() && allowed[i + 1] == allowed[i] + 1) {
-                ++i;
-            }
-            if (first != allowed[i]) {
-                std::cerr << '-' << allowed[i];
-            }
-        }
-        std::cerr << '\n';
+        std::cerr << "CPU allocation: " << cpu_layout::format_list(allowed) << '\n';
     }
     std::cerr << "CPU placement: " << mode << '\n';
     if (allowed.empty() ||
@@ -3347,13 +3384,30 @@ Backend parse_backend(const std::string& value) {
         " (use auto, stream, plain, or indexed)");
 }
 
-std::string describe_input_format(const std::string& path) {
+std::string describe_input_format(
+    const std::string& path, std::shared_ptr<const CheckedIndex>* early) {
     auto input = open_input(path);
     const htsFormat* format = hts_get_format(input.get());
     if (format == nullptr) {
         fail("Could not inspect input format: " + path);
     }
-    return input_format_label(*format);
+    const auto label = input_format_label(*format);
+    if (early && format->compression == bgzf &&
+        (format->format == vcf || format->format == bcf)) {
+        const bool csi = path_entry_exists(path + ".csi");
+        const bool tbi = path_entry_exists(path + ".tbi");
+        if (csi != tbi) {
+            CheckedIndex check{path + (csi ? ".csi" : ".tbi"), format->format == bcf, {}, {}};
+            if (stat(path.c_str(), &check.input) == 0 &&
+                stat(check.path.c_str(), &check.index) == 0 && S_ISREG(check.index.st_mode)) {
+                auto header = read_header(input.get(), path);
+                if (validate_index_file(path, check.path, check.is_bcf, header.get()).valid) {
+                    *early = std::make_shared<CheckedIndex>(std::move(check));
+                }
+            }
+        }
+    }
+    return label;
 }
 
 std::string describe_storage(const std::string& path) {
@@ -3364,7 +3418,7 @@ std::string describe_storage(const std::string& path) {
     return *rotational ? "rotational" : "non-rotational";
 }
 
-std::string prepare_variant_index(const SourceOptions& options) {
+TextAccess prepare_text_access(const SourceOptions& options) {
     auto inspection = open_input(options.path);
     const htsFormat* format_pointer =
         hts_get_format(inspection.get());
@@ -3374,8 +3428,6 @@ std::string prepare_variant_index(const SourceOptions& options) {
     const htsFormat format = *format_pointer;
     HeaderPtr header =
         read_header(inspection.get(), options.path);
-    inspection.reset();
-
     const bool is_bgzf_variant =
         (format.format == vcf || format.format == bcf) &&
         format.compression == bgzf;
@@ -3384,16 +3436,23 @@ std::string prepare_variant_index(const SourceOptions& options) {
     }
 
     const AdaptiveIndexPolicy policy =
-        choose_index_policy(options, format.format == bcf);
+        choose_index_policy(options, format.format == bcf, true);
+    const bool split = policy.inspect_sidecars &&
+        format.format == vcf && options.requested_backend == Backend::automatic &&
+        !has_selective_region(options) && std::filesystem::is_regular_file(options.path);
+    auto* fp = split ? hts_get_bgzfp(inspection.get()) : nullptr;
+    const std::int64_t data_start = fp ? bgzf_tell(fp) : -1;
+    inspection.reset();
     std::cerr
         << "Index policy: "
         << backend_request_label(options.requested_backend) << "\n"
         << "Index workload: " << workload_label(options.workload) << "\n"
-        << "Index decision reason: " << policy.reason << "; "
+        << "Index decision reason: "
+        << (split ? "adaptive policy: reuse a coordinate index or split BGZF blocks"
+                  : policy.reason) << "; "
         << input_format_label(format) << ", "
         << options.total_threads << " effective threads\n";
-    SidecarInspection indexes = inspect_sidecars(
-        options.path, format.format == bcf, header.get());
+    SidecarInspection indexes = initial_sidecars(options, format.format == bcf, header.get());
     log_sidecar_inspection(indexes);
     if (!policy.inspect_sidecars) {
         std::cerr
@@ -3414,7 +3473,7 @@ std::string prepare_variant_index(const SourceOptions& options) {
             << "Decision: use existing index\n"
             << "Reason: " << policy.reason << "\n"
             << "Index used: yes\n";
-        return indexes.selected_path;
+        return {indexes.selected_path};
     }
     if (indexes.any_present) {
         const std::string message =
@@ -3430,6 +3489,13 @@ std::string prepare_variant_index(const SourceOptions& options) {
             << "Reason: protected sidecars are never overwritten\n"
             << "Index used: no\n";
         return {};
+    }
+    // Full scans do not need coordinate lookup. Only a completely absent
+    // sidecar qualifies. Never bypass a protected index or a forced backend.
+    if (data_start >= 0) {
+        std::cerr << "Decision: scan BGZF blocks without a coordinate index\n"
+                  << "Index used: no\n";
+        return {{}, data_start};
     }
     if (!policy.build_missing ||
         !std::filesystem::is_regular_file(options.path)) {
@@ -3448,11 +3514,8 @@ std::string prepare_variant_index(const SourceOptions& options) {
         << input_format_label(format) << ", full scan, "
         << options.total_threads << " effective threads\n"
         << "Index build threads: "
-        << (options.total_threads >
-                    options.active_background_threads + 3u
-                ? options.total_threads -
-                      options.active_background_threads - 3u
-                : 0u)
+        << resources::index_workers(
+               options.total_threads, options.active_background_threads, format.format == bcf)
         << " bcftools background (strict process-tree budget "
         << options.total_threads << "; "
         << options.active_background_threads
@@ -3480,7 +3543,7 @@ std::string prepare_variant_index(const SourceOptions& options) {
         << "Index type: CSI\n"
         << "Index validation: PASS (" << build.index_path << ")\n"
         << "Index used: yes\n";
-    return build.index_path;
+    return {build.index_path};
 }
 
 std::unique_ptr<OrderedShardSource> make_ordered_source(
@@ -3538,8 +3601,7 @@ std::unique_ptr<OrderedShardSource> make_ordered_source(
     std::string auto_index_failure;
     SidecarInspection indexes;
     if (is_bgzf_variant) {
-        indexes = inspect_sidecars(
-            options.path, format.format == bcf, header.get());
+        indexes = initial_sidecars(options, format.format == bcf, header.get());
         log_sidecar_inspection(indexes);
         if (index_policy.inspect_sidecars) {
             prepared.index_path = indexes.selected_path;
@@ -3567,11 +3629,8 @@ std::unique_ptr<OrderedShardSource> make_ordered_source(
                 << input_format_label(format) << ", full scan, "
                 << options.total_threads << " effective threads\n"
                 << "Index build threads: "
-                << (options.total_threads >
-                            options.active_background_threads + 3u
-                        ? options.total_threads -
-                              options.active_background_threads - 3u
-                        : 0u)
+                << resources::index_workers(
+                       options.total_threads, options.active_background_threads, format.format == bcf)
                 << " bcftools background (strict process-tree budget "
                 << options.total_threads << "; "
                 << options.active_background_threads
@@ -3717,8 +3776,11 @@ std::unique_ptr<OrderedShardSource> make_ordered_source(
                 std::getenv("VCFTOOLS_NG_TEST_COMPUTE_THREADS")) {
                 prepared.bcf_site_stats = false;
             } else {
+                const auto width = options.jobs && options.requested_backend == Backend::automatic
+                    ? options.jobs->physical_readers(options.total_threads)
+                    : options.total_threads;
                 resources.input_threads = descriptor_limited_input_threads(
-                    options.total_threads - 1);
+                    width - 1);
                 resources.compute_threads = 0;
             }
         }

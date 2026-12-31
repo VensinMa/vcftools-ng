@@ -1,0 +1,7 @@
+size	scenario	task	build	requested	effective	runs	median_s	min_s	max_s	mad_pct	sites_per_s	backend	readers	compute	shards	plans	best_manual	vs_best_pct	best_lower	vs_lower_pct	check
+small	unindexed	counts	dev	auto	96	101	0.072356	0.064229	0.097738	3.492	3178727	fast-counts-bgzf-blocks	96	fused	367	1	192	1.014	192	1.014	ok
+small	unindexed	counts	dev	48	48	101	0.088007	0.082064	0.099065	2.737	2613428	fast-counts-bgzf-blocks	48	fused	367	1	192	22.863	-	-	ok
+small	unindexed	counts	dev	64	64	101	0.077112	0.071716	0.103039	2.819	2982675	fast-counts-bgzf-blocks	64	fused	367	1	192	7.653	48	-12.380	ok
+small	unindexed	counts	dev	96	96	101	0.072186	0.065749	0.082807	2.959	3186213	fast-counts-bgzf-blocks	96	fused	367	1	192	0.776	64	-6.388	ok
+small	unindexed	counts	dev	128	128	101	0.073438	0.066325	0.102072	3.317	3131894	fast-counts-bgzf-blocks	96	fused	367	1	192	2.524	96	1.734	ok
+small	unindexed	counts	dev	192	192	101	0.071630	0.066842	0.081964	3.173	3210945	fast-counts-bgzf-blocks	96	fused	367	1	192	0.000	96	-0.770	ok

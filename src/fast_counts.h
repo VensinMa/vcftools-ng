@@ -46,12 +46,14 @@ struct FastSiteStatPlan {
     int fst_window_step = 0;
     bool recode = false;
     bool recode_info_all = false;
-    std::function<void(std::string_view)> recode_sink;
+    // The ordered sink can take ownership of a completed output buffer.
+    std::function<void(std::string&)> recode_sink;
     // Optional strict-budget allocations for fused BGZF recode. Index policy
     // still uses SourceOptions::total_threads; only active worker creation is
     // constrained by these values.
     std::optional<unsigned> input_worker_budget;
     std::optional<unsigned> stream_thread_budget;
+    unsigned compression_worker_budget = 0;
     std::string positions_file;
     std::string exclude_positions_file;
     std::map<std::string, std::vector<int>, std::less<>> positions_to_keep;
@@ -133,6 +135,11 @@ struct FastSiteStatsSummary {
     std::string backend;
     std::string description;
 };
+
+namespace input { struct CountCache; }
+
+// CPU and scan order hints only. A failed query leaves both unchanged.
+input::CountCache count_cache(const std::string& path, std::uintmax_t bytes);
 
 std::optional<FastSiteStatsSummary> run_fast_text_site_stats(
     const std::string& output_prefix,

@@ -34,7 +34,7 @@ gzip -dc "$work/source.recode.vcf.gz" >"$work/source.vcf"
 
 # The strict budget is the number of CPUs on which the complete process tree
 # may run. I/O and ordered-queue workers may overlap while blocked, but every
-# thread and child inherits the same N-CPU affinity. Cover the three text-input
+# thread and child must stay within the N-CPU allocation. Cover the text-input
 # shapes because their caller/worker sharing differs.
 sampler="$(dirname "${BASH_SOURCE[0]}")/sample_thread_budget.py"
 python_bin=${PYTHON:-python3}
@@ -141,18 +141,21 @@ for budget in 1 2 4 8; do
         run_and_sample "$budget" plain --vcf "$plain"
 done
 
-# An unindexed BGZF recode invokes bcftools to construct CSI at two or more
-# threads. Include the child process in the same strict whole-workflow budget.
+# A full unindexed BGZF recode can use block ranges. A regional recode
+# still invokes bcftools. Include it in the same whole-workflow budget.
 for budget in 1 2 4 8; do
     cp "$input" "$work/auto-index-$budget.vcf.gz"
-    run_and_sample_output "$budget" auto-index \
+    run_and_sample_output "$budget" auto-block \
         .recode.vcf.gz \
         --gzvcf "$work/auto-index-$budget.vcf.gz" --recode
+    test ! -e "$work/auto-index-$budget.vcf.gz.csi"
+    cmp "$input" "$work/auto-block-$budget.recode.vcf.gz"
     budget_effective=$(effective_budget "$budget")
-    if ((budget_effective == 1)); then
-        test ! -e "$work/auto-index-$budget.vcf.gz.csi"
-    else
+    if ((budget_effective > 1)); then
+        sample_command "$budget" auto-index "$work/auto-index-$budget" \
+            --gzvcf "$work/auto-index-$budget.vcf.gz" --recode --chr chr1
         test -s "$work/auto-index-$budget.vcf.gz.csi"
+        cmp "$input" "$work/auto-index-$budget.recode.vcf.gz"
     fi
 done
 
@@ -188,6 +191,71 @@ for budget in 1 2 3 4 5 6 7 8; do
         --bcf "$work/input.bcf" --input-backend stream --counts
     run_and_sample_output "$budget" bcf-filter-plain .recode.vcf \
         --bcf "$work/input.bcf" --input-backend stream --minGQ 10 --recode-vcf
+    run_and_sample_output "$budget" bcf-filter-bgzf .recode.vcf.gz \
+        --bcf "$work/input.bcf" --minGQ 10 --recode
+    gzip -dc "$work/bcf-filter-bgzf-$budget.recode.vcf.gz" |
+        cmp "$work/bcf-filter-plain-$budget.recode.vcf" -
+    cmp "$work/bcf-filter-bgzf-1.recode.vcf.gz" "$work/bcf-filter-bgzf-$budget.recode.vcf.gz"
 done
+
+# Keep the compressed bytes and inherited CPU ceiling intact as the BCF
+# reader goes from inline decoding to the parallel HTSlib queue.
+for budget in 26 27 29 32; do
+    run_and_sample_output "$budget" bcf-filter-bgzf .recode.vcf.gz \
+        --bcf "$work/input.bcf" --minGQ 10 --recode
+    if grep -Fxq 'HTSlib I/O threads: 1' "$work/bcf-filter-bgzf-$budget.stderr"; then
+        dump_failure "BCF compression used a single queued decoder" \
+            "$work/bcf-filter-bgzf-$budget.stderr"
+        exit 1
+    fi
+done
+
+# Exercise both draining a full ring and finishing the last partial ring.
+# Either the producer or a worker can claim a job. Failed work must never
+# replace the successfully published output.
+for fault in VCFTOOLS_NG_TEST_FAIL_COMPRESSOR_AFTER_JOBS=4 \
+             VCFTOOLS_NG_TEST_FAIL_WRITER_AFTER_BLOCKS=130; do
+    if env "$fault" "$ng" --bcf "$work/input.bcf" --threads 2 --minGQ 10 --recode \
+        --out "$work/bcf-filter-bgzf-2" 2>"$work/failed-small.stderr"; then
+        echo "Small BCF compression ignored $fault" >&2
+        exit 1
+    fi
+    grep -Eq 'Injected BGZF (compressor|writer) failure' "$work/failed-small.stderr"
+    cmp "$work/bcf-filter-bgzf-1.recode.vcf.gz" "$work/bcf-filter-bgzf-2.recode.vcf.gz"
+done
+
+# The wide BCF stream can feed individual ordered rows to the compressor.
+# Exercise both sides of a batch boundary and rollback during compression.
+if ((available_cpus >= 64)); then
+    # A cgroup quota can be below the visible affinity count. Observe
+    # the command's upper bound even on hosts that cannot split the job.
+    "$python_bin" "$sampler" "$(effective_budget 96)" "$work/bcf-groups" \
+        "$ng" --bcf "$work/input.bcf" --threads 96 --minGQ 10 --recode --out "$work/bcf-groups"
+    cmp "$work/bcf-filter-bgzf-1.recode.vcf.gz" "$work/bcf-groups.recode.vcf.gz"
+    if grep -q 'BGZF output workers retaining inherited CPUs:' "$work/bcf-groups.stderr"; then
+        dump_failure "BGZF output group placement failed" "$work/bcf-groups.stderr"
+        exit 1
+    fi
+fi
+for batch in 127 2048; do
+    VCFTOOLS_NG_TEST_AVAILABLE_THREADS=96 "$ng" --bcf "$work/input.bcf" \
+        --minGQ 10 --threads 96 --batch-size "$batch" --recode --out "$work/bcf-wide"
+    cmp "$work/bcf-filter-bgzf-1.recode.vcf.gz" "$work/bcf-wide.recode.vcf.gz"
+done
+if VCFTOOLS_NG_TEST_AVAILABLE_THREADS=96 VCFTOOLS_NG_TEST_FAIL_COMPRESSOR_AFTER_JOBS=3 \
+    "$ng" --bcf "$work/input.bcf" --minGQ 10 --threads 96 --recode --out "$work/bcf-wide" \
+    2>"$work/failed-wide.stderr"; then
+    echo "Wide BCF compression ignored the injected error" >&2
+    exit 1
+fi
+grep -Fq 'Injected BGZF compressor failure' "$work/failed-wide.stderr"
+cmp "$work/bcf-filter-bgzf-1.recode.vcf.gz" "$work/bcf-wide.recode.vcf.gz"
+
+# With no surviving records the writer only needs to compress the header.
+VCFTOOLS_NG_TEST_AVAILABLE_THREADS=96 "$ng" --bcf "$work/input.bcf" \
+    --minQ 100 --threads 96 --recode --out "$work/bcf-header"
+grep -Fxq 'Output compression threads: 1' "$work/bcf-header.log"
+grep -Fxq 'BGZF writer threads: 0' "$work/bcf-header.log"
+grep -Fxq 'Kept sites: 0' "$work/bcf-header.log"
 
 echo THREAD_BUDGET_PASS

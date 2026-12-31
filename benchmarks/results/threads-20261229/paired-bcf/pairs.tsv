@@ -1,0 +1,11 @@
+size	scenario	task	build	repeat	first	auto_effective	auto_s	t96_s	vs96_pct	same_plan	matching_s
+small	bcf	compressed	dev	1	auto	96	0.862105	0.843629	2.190	1	0.843629
+small	bcf	compressed	dev	2	96	96	0.912894	0.896931	1.780	1	0.896931
+small	bcf	compressed	dev	3	auto	96	0.884644	0.937835	-5.672	1	0.937835
+small	bcf	compressed	dev	4	96	96	0.964019	0.849065	13.539	1	0.849065
+small	bcf	compressed	dev	5	auto	96	0.891880	0.989921	-9.904	1	0.989921
+small	bcf	compressed	v1.0.1	1	auto	96	6.166344	6.424657	-4.021	1	6.424657
+small	bcf	compressed	v1.0.1	2	96	96	6.332974	6.605129	-4.120	1	6.605129
+small	bcf	compressed	v1.0.1	3	auto	96	6.742805	6.718638	0.360	1	6.718638
+small	bcf	compressed	v1.0.1	4	96	96	6.539772	6.742360	-3.005	1	6.742360
+small	bcf	compressed	v1.0.1	5	auto	96	6.266213	6.401274	-2.110	1	6.401274

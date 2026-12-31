@@ -1,5 +1,6 @@
 #include "reader_gate.h"
 
+#include <algorithm>
 #include <chrono>
 #include <future>
 #include <iostream>
@@ -27,6 +28,94 @@ cpu_set_t current() {
     require(sched_getaffinity(0, sizeof(cpus), &cpus) == 0, "could not read test mask");
     return cpus;
 }
+
+void check_count_startup() {
+    using vcftools_ng::input::ReaderGate;
+    const auto allowed = current();
+    std::vector<unsigned> cpus;
+    for (unsigned i = 0; i < CPU_SETSIZE; ++i) {
+        if (CPU_ISSET(i, &allowed)) {
+            cpus.push_back(i);
+        }
+    }
+    require(cpus.size() > 1, "count test needs multiple CPUs");
+    const auto count = static_cast<unsigned>(cpus.size());
+    ReaderGate gate(nullptr, count, cpus);
+    std::vector<std::future<void>> readers;
+    for (unsigned i = 0; i < count; ++i) {
+        readers.push_back(std::async(std::launch::async, [&, i] {
+            gate.start(i);
+            for (unsigned shard = 0; shard < 3; ++shard) {
+                gate.admit(i);
+                auto mask = current();
+                require(CPU_COUNT(&mask) == 1 && CPU_ISSET(cpus[i], &mask),
+                        "wrong initial BGZF reader CPU");
+            }
+            gate.admit(i);
+            auto mask = current();
+            require(CPU_EQUAL(&mask, &allowed), "initial reader CPU did not expire");
+        }));
+    }
+    for (auto& reader : readers) {
+        reader.get();
+    }
+    for (bool before : {false, true}) {
+        std::async(std::launch::async, [&] {
+            ReaderGate restricted(nullptr, count, cpus);
+            cpu_set_t subset;
+            CPU_ZERO(&subset);
+            CPU_SET(cpus.back(), &subset);
+            if (!before) {
+                restricted.start(0);
+            }
+            require(!sched_setaffinity(0, sizeof(subset), &subset), "restrict startup test");
+            if (before) {
+                restricted.start(0);
+            }
+            for (unsigned i = 0; i < 5; ++i) {
+                restricted.admit(0);
+                auto mask = current();
+                require(CPU_EQUAL(&mask, &subset), "overrode external reader mask");
+            }
+        }).get();
+    }
+}
+
+void check_count_targets() {
+    const auto allowed = current();
+    std::vector<unsigned> cpus;
+    for (unsigned i = 0; i < CPU_SETSIZE; ++i) {
+        if (CPU_ISSET(i, &allowed)) {
+            cpus.push_back(i);
+        }
+    }
+    vcftools_ng::input::CountReaderPlacement placement({}, cpus);
+    std::vector<std::future<cpu_set_t>> readers;
+    for (unsigned i = 0; i < cpus.size(); ++i) {
+        readers.push_back(std::async(std::launch::async, [&, i] {
+            placement.enter(i);
+            return current();
+        }));
+    }
+    for (unsigned i = 0; i < readers.size(); ++i) {
+        const auto affinity = readers[i].get();
+        require(CPU_COUNT(&affinity) == 1 && CPU_ISSET(cpus[i], &affinity),
+                "reader missed its assigned physical core");
+    }
+    auto restricted = std::async(std::launch::async, [&] {
+        cpu_set_t subset;
+        CPU_ZERO(&subset);
+        CPU_SET(cpus.back(), &subset);
+        require(!sched_setaffinity(0, sizeof(subset), &subset), "test count reader restriction");
+        placement.enter(0);
+        const auto actual = current();
+        return CPU_EQUAL(&actual, &subset);
+    });
+    require(restricted.get(), "count reader overrode an external CPU restriction");
+    const auto after = current();
+    require(CPU_EQUAL(&after, &allowed), "count reader changed the parent mask");
+}
+
 
 // Called by auto_cpu.py on eight distinct, sparse physical cores. Two
 // independent OFDs in this test exercise the kernel's actual lock protocol.
@@ -118,6 +207,61 @@ void check_full_group(AutomaticCpu& owner) {
     peers.clear();
     require(owner.reader_limit(8, changed) == 8, "group did not return to full width");
 }
+
+// A peer can finish placement during alignment or BGZF range planning.
+// Its four cores should be left alone before readers start.
+void check_count_slot() {
+    {
+        AutomaticCpu small, other;
+        const auto active = small.allocate(8, 8, true,
+                                           {.short_count_readers = 3, .mapped_counts = true});
+        require(active.size() == 3, "short count charged the full manual ceiling");
+        const auto remaining = other.allocate(8, 8, false);
+        require(remaining.size() == 5, "unused fixed charge was not returned at placement");
+        for (unsigned cpu : active) {
+            require(!std::binary_search(remaining.begin(), remaining.end(), cpu),
+                    "a later job overlapped a short reservation");
+        }
+    }
+    for (bool blocks : {false, true}) {
+        std::async(std::launch::async, [blocks] {
+            AutomaticCpu owner, peer;
+            const auto active = owner.allocate(8, 8, false, {
+                .mapped_counts = !blocks, .plan_count_ranges = blocks});
+            require(active.size() == 8 && owner.count_readers(8, blocks) == 8,
+                    "lone count lost its reservation");
+            const auto busy = peer.allocate(4, 8, true);
+            require(busy.size() == 4 && peer.count_readers(4, blocks) == 4,
+                    "late explicit count lost its budget");
+            require(owner.count_readers(8, blocks) == 4 && owner.count_readers(4, blocks) == 4,
+                    "count did not yield to a peer before assigning shards");
+            const auto mask = current();
+            require(CPU_COUNT(&mask) == 4, "wrong count affinity after a late arrival");
+            for (unsigned cpu : busy) {
+                require(!CPU_ISSET(cpu, &mask), "count reused a busy CPU");
+            }
+        }).get();
+    }
+}
+
+// A permanently narrowed stream must release both its CPU mask and the
+// unused portion of its fixed-slot charge. Run it on an independent thread
+// so that the following job still inherits the original eight CPUs.
+void check_stream_slot() {
+    AutomaticCpu stream;
+    const auto active = std::async(std::launch::async, [&] {
+        require(stream.allocate(8, 8, true).size() == 8, "missing explicit budget");
+        require(stream.localize_stream(1), "failed to place a single reader");
+        return current();
+    }).get();
+    require(CPU_COUNT(&active) == 1 && !stream.tracks_readers(), "lost fixed placement");
+    AutomaticCpu next;
+    const auto spare = next.allocate(8, 8, false);
+    require(spare.size() == 7, "unused fixed slots still charged to next job");
+    for (auto cpu : spare) {
+        require(!CPU_ISSET(cpu, &active), "stream's active CPU was released");
+    }
+}
 }  // namespace
 
 int main() {
@@ -125,12 +269,18 @@ int main() {
     if (CPU_COUNT(&cpus) != 8) {
         return 77;
     }
-    AutomaticCpu owner;
-    if (owner.allocate(8, 8, false, {.adaptive = true, .elastic = true}).size() != 8 || !owner.tracks_readers()) {
-        return 77;
+    {
+        AutomaticCpu owner;
+        if (owner.allocate(8, 8, false, {.adaptive = true, .elastic = true}).size() != 8 || !owner.tracks_readers()) {
+            return 77;
+        }
+        check(owner, false);
+        check(owner, true);
+        check_full_group(owner);
     }
-    check(owner, false);
-    check(owner, true);
-    check_full_group(owner);
+    check_count_startup();
+    check_count_targets();
+    check_count_slot();
+    check_stream_slot();
     std::cout << "READER_GATE_PASS\n";
 }

@@ -1,0 +1,86 @@
+{
+  "affinity": "0-191",
+  "budgets": [
+    "auto",
+    "96"
+  ],
+  "commands": {
+    "compressed": [
+      "--min-alleles",
+      "2",
+      "--max-alleles",
+      "2",
+      "--minGQ",
+      "10",
+      "--minQ",
+      "30",
+      "--min-meanDP",
+      "7",
+      "--max-missing",
+      "0.9",
+      "--maf",
+      "0.1",
+      "--recode",
+      "--recode-INFO-all",
+      "--no-log-file"
+    ],
+    "counts": [
+      "--counts",
+      "--no-log-file"
+    ],
+    "recode": [
+      "--min-alleles",
+      "2",
+      "--max-alleles",
+      "2",
+      "--minGQ",
+      "10",
+      "--minQ",
+      "30",
+      "--min-meanDP",
+      "7",
+      "--max-missing",
+      "0.9",
+      "--maf",
+      "0.1",
+      "--recode-vcf",
+      "--recode-INFO-all",
+      "--no-log-file"
+    ]
+  },
+  "locks": {
+    "bcf-counts.tsv": "363718e253bbb41db8d9ba255b858d5d70577388a515ace7678f30ab60e1f9ce",
+    "bcf-recode.vcf": "9ea67822f1d051562f452e42cb7bb7adcc21ef9b408ae157b0fd33ff09156956",
+    "data.bcf": "83818d5991bf4eb12582b351fac890d7ada082872b7f6613c095788122037405",
+    "data.bcf.csi": "2b289ea17d9465e8a64922e7382e517ee818cd19a4d67024063aac939aa01579",
+    "data.vcf": "573705c5aacb3ff88f4b6b2c9eeb25d41c400ec27493a924621244e068921cd1",
+    "data.vcf.gz": "24d9dceeb6cf174c5112523cdc1488c55f92f8f5a484c89ac2f61807384313b4",
+    "data.vcf.gz.tbi": "f2dd96154a2f75f1c8bd49acc005036785ea03d8ab1d373e2c0a655f89bff371",
+    "gzvcf-counts.tsv": "363718e253bbb41db8d9ba255b858d5d70577388a515ace7678f30ab60e1f9ce",
+    "gzvcf-recode.vcf": "7548416e01d4a318b81c5d1feb9429f60c7995205d66169242c3792af4c4fc14",
+    "vcf-counts.tsv": "363718e253bbb41db8d9ba255b858d5d70577388a515ace7678f30ab60e1f9ce",
+    "vcf-recode.vcf": "7548416e01d4a318b81c5d1feb9429f60c7995205d66169242c3792af4c4fc14"
+  },
+  "low_rounds": 1,
+  "original": "VCFtools 0.1.17",
+  "output": "tmpfs",
+  "packages": {
+    "dev": {
+      "binary": "a1fad96bb170cdefcc8f06bdecb6f623ddfc499ba7f467ede339b50cb8a10e8a",
+      "helper": "b3c540dc25a29f7c5e8ee4eb0cf95a676ede7dbbf96a97b74560130a9471bfbf",
+      "launcher": "ee206a2040a1a4531b7aed386da992056fb9adbc982324c227b69b2a9fa35dca"
+    }
+  },
+  "rounds": 63,
+  "runner": "431b85fc29234e7775185f2568cfd96585d06285b500932cde8f415261b48a93",
+  "scenarios": [
+    "bcf"
+  ],
+  "seed": 28121926,
+  "size": "full",
+  "tasks": [
+    "counts"
+  ],
+  "timing": "monotonic_ns to wait4. Sequential, warmup repeat 0 excluded. cmp after each exit.",
+  "utc": "2026-12-31T11:55:03+00:00"
+}

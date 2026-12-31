@@ -188,7 +188,7 @@ test "$((1 + fd_compute_threads))" -le 8
 ln -s "$bgzf_fixture" "$work/invalid-cap-noindex.vcf.gz"
 if VCFTOOLS_NG_TEST_COMPRESSED_COMPUTE_CAP=0 \
     "$ng" --gzvcf "$work/invalid-cap-noindex.vcf.gz" \
-    --threads 8 --counts \
+    --input-backend stream --threads 2 --counts \
     --out "$work/invalid-compressed-cap" \
     >"$work/invalid-compressed-cap.stdout" \
     2>"$work/invalid-compressed-cap.stderr"; then
@@ -461,6 +461,17 @@ grep -Fxq 'Output compression threads: 1' "$work/header-only.stderr"
 grep -Fxq 'Kept sites: 0' "$work/header-only.stderr"
 gzip -dc "$work/header-only.recode.vcf.gz" >"$work/header-only.vcf"
 grep '^#' "$work/filtered-expected.vcf" | cmp - "$work/header-only.vcf"
+
+# A BGZF input can now feed the same on-demand compressor, including
+# when filtering leaves only the header. Reuse an unindexed private path.
+VCFTOOLS_NG_TEST_AVAILABLE_THREADS=32 VCFTOOLS_NG_TEST_FAIL_THREAD_START=bgzf \
+    timeout 15s "$ng" --gzvcf "$reference" --threads 32 --recode --minQ 99999 \
+    --out "$work/header-only-bgzf" >"$work/header-only-bgzf.stdout" \
+    2>"$work/header-only-bgzf.stderr"
+grep -Fxq 'Output compression threads: 1' "$work/header-only-bgzf.stderr"
+grep -Fxq 'Selected backend: fast-filter-recode-bgzf-blocks' "$work/header-only-bgzf.stderr"
+cmp "$work/header-only.recode.vcf.gz" "$work/header-only-bgzf.recode.vcf.gz"
+test ! -e "$reference.csi"
 
 # Fail during active submission, after the first compression window fills.
 # Both failures must unblock the input workers and preserve the old file.

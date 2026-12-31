@@ -3,6 +3,7 @@
 #include <htslib/vcf.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <set>
@@ -46,6 +47,7 @@ struct ResourcePlan {
     unsigned compute_threads = 1;
     unsigned hts_io_threads = 0;
     unsigned hts_coordinator_threads = 0;
+    unsigned statistics_writers = 0;
     BcfStreamMode bcf_statistics = BcfStreamMode::ordinary;
     // The caller reads, shares computation, and commits a single batch.
     bool assisted_recode = false;
@@ -64,6 +66,7 @@ ResourcePlan plan_stream_resources(
     bool bcf_stream = false);
 
 class AutomaticCpu;
+struct CheckedIndex;
 
 struct SourceOptions {
     std::string path;
@@ -72,9 +75,10 @@ struct SourceOptions {
     std::size_t target_batch_records = 2048;
     bool parallel_safe = true;
     WorkloadProfile workload = WorkloadProfile::general;
-    bool filtered_plain_recode_only = false;
+    bool dedicated_vcf_recode = false;
     bool project_ld_gt = false;
     bool bcf_site_stats = false;
+    unsigned statistics_files = 0;
     std::string bcftools_path = "bcftools";
     // Background threads already alive in vcftools-ng while a synchronous
     // automatic-index child is running (for example BGZF output workers).
@@ -85,13 +89,14 @@ struct SourceOptions {
     int start_position = -1;
     int end_position = 0x7fffffff;
     AutomaticCpu* jobs = nullptr;
+    std::shared_ptr<const CheckedIndex> checked_index{};
 };
 
 // Includes the reader and the calling committer in the stage budget.
 ResourcePlan plan_ordered_stream_resources(
     unsigned total_threads, bool compressed, bool bcf_stream,
-    bool filtered_plain_recode_only, bool bcf_site_stats = false,
-    bool regular_file = false);
+    bool dedicated_vcf_recode, bool bcf_site_stats = false,
+    bool regular_file = false, unsigned output_workers = 0);
 
 // The caller owns the selector and header until the input workers join.
 // The sample map must be in ascending input order, as in bcf_hdr_subset.
@@ -162,9 +167,16 @@ void for_each_position(
 AvailableThreads detect_available_threads();
 void enforce_cpu_budget(unsigned maximum_cpus, const std::vector<unsigned>& selected = {});
 Backend parse_backend(const std::string& value);
-std::string describe_input_format(const std::string& path);
+std::string describe_input_format(
+    const std::string& path, std::shared_ptr<const CheckedIndex>* early = nullptr);
 std::string describe_storage(const std::string& path);
-std::string prepare_variant_index(const SourceOptions& options);
+// Choose one of a coordinate index, the first record's BGZF virtual
+// offset for a parallel full scan, or (by default) a serial stream.
+struct TextAccess {
+    std::string path;
+    std::int64_t data_start = -1;
+};
+TextAccess prepare_text_access(const SourceOptions& options);
 std::unique_ptr<OrderedShardSource> make_ordered_source(
     const SourceOptions& options,
     const std::function<TextSelection(bcf_hdr_t*)>& prepare_selection = {});

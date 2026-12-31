@@ -1,0 +1,158 @@
+--- a/src/automatic_cpu.h
++++ b/src/automatic_cpu.h
+@@ -495,0 +496,14 @@
++    // Startup placement applies only to a lone scan using every SMT
++    // sibling. Physical-core pools keep their existing cache groups.
++    cpu_layout::Cpus count_startup_cpus(unsigned workers) const {
++#if defined(__linux__) && defined(F_OFD_SETLK)
++        if (fd_ >= 0 && full_count_smt_ && workers == logical_ &&
++            initial_.size() == workers) {
++            return initial_;
++        }
++#else
++        (void)workers;
++#endif
++        return {};
++    }
++
+--- a/src/reader_gate.h
++++ b/src/reader_gate.h
+@@ -4,0 +5 @@
++#include <algorithm>
+@@ -79 +80 @@
+-    ReaderGate(AutomaticCpu* jobs, unsigned workers)
++    ReaderGate(AutomaticCpu* jobs, unsigned workers, cpu_layout::Cpus startup = {})
+@@ -99,0 +101,12 @@
++        if (group_.empty() && workers > 1 && startup.size() == workers &&
++            std::is_sorted(startup.begin(), startup.end()) && startup.back() < CPU_SETSIZE &&
++            std::adjacent_find(startup.begin(), startup.end()) == startup.end()) {
++            seen_.resize(workers);
++            for (auto cpu : startup) {
++                CPU_SET(cpu, &initial_mask_);
++            }
++            target_ = initial_mask_;
++            startup_ = std::move(startup);
++        }
++#else
++        (void)startup;
+@@ -103,0 +117,26 @@
++    // Allocate the decoder and its initial buffers on separate CPUs.
++    // Once the first few shards are complete, let the scheduler balance
++    // the rest of the scan. Never override a caller's narrower mask.
++    void start(unsigned worker) {
++#if defined(__linux__)
++        if (startup_.empty() || generation_.load(std::memory_order_acquire) != 0) {
++            return;
++        }
++        cpu_set_t current, single;
++        CPU_ZERO(&single);
++        CPU_SET(startup_[worker], &single);
++        if (sched_getaffinity(0, sizeof(current), &current) ||
++            !CPU_EQUAL(&current, &initial_mask_) ||
++            sched_setaffinity(0, sizeof(single), &single)) {
++            ++skipped_;
++            return;
++        }
++        auto& state = seen_[worker];
++        state.last = single;
++        // Admit three shards locally, then restore the current job mask.
++        state.until_release = 4;
++#else
++        (void)worker;
++#endif
++    }
++
+@@ -111,2 +150,9 @@
+-        if (n != stopped && !seen_.empty() && generation_.load(std::memory_order_acquire) != seen_[worker].generation) {
+-            refresh(worker);
++        if (n != stopped && !seen_.empty()) {
++            auto& state = seen_[worker];
++            // A changed reservation takes precedence over the startup
++            // interval. Refresh verifies that our own mask is still active.
++            if (generation_.load(std::memory_order_acquire) != state.generation ||
++                (state.until_release && --state.until_release == 0)) {
++                state.until_release = 0;
++                refresh(worker);
++            }
+@@ -169,3 +215,6 @@
+-            if (!jobs_) {
+-                std::cerr << "Reader affinity skips: " << skipped_.load() << '\n';
+-            }
++        }
++        if (!startup_.empty()) {
++            std::cerr << "BGZF count startup CPUs: " << startup_.size() << '\n';
++        }
++        if (!jobs_ && (!cache_masks_.empty() || !startup_.empty())) {
++            std::cerr << "Reader affinity skips: " << skipped_.load() << '\n';
+@@ -198,0 +248 @@
++        unsigned until_release = 0;
+@@ -205,0 +256,2 @@
++    cpu_layout::Cpus startup_;
++    cpu_set_t initial_mask_{};
+--- a/src/fast_counts.cpp
++++ b/src/fast_counts.cpp
+@@ -4106 +4106,4 @@
+-    input::ReaderGate gate(plan.recode ? nullptr : jobs, worker_count);
++    input::ReaderGate gate(
++        plan.recode ? nullptr : jobs, worker_count,
++        jobs && plan.counts_only() && blocks.size() >= 4ULL * worker_count
++            ? jobs->count_startup_cpus(worker_count) : input::cpu_layout::Cpus{});
+@@ -4137,0 +4141 @@
++                gate.start(worker);
+--- a/tests/reader_gate.cpp
++++ b/tests/reader_gate.cpp
+@@ -31,0 +32,52 @@
++void check_count_startup() {
++    using vcftools_ng::input::ReaderGate;
++    const auto allowed = current();
++    std::vector<unsigned> cpus;
++    for (unsigned i = 0; i < CPU_SETSIZE; ++i) {
++        if (CPU_ISSET(i, &allowed)) {
++            cpus.push_back(i);
++        }
++    }
++    require(cpus.size() > 1, "count test needs multiple CPUs");
++    const auto count = static_cast<unsigned>(cpus.size());
++    ReaderGate gate(nullptr, count, cpus);
++    std::vector<std::future<void>> readers;
++    for (unsigned i = 0; i < count; ++i) {
++        readers.push_back(std::async(std::launch::async, [&, i] {
++            gate.start(i);
++            for (unsigned shard = 0; shard < 3; ++shard) {
++                gate.admit(i);
++                auto mask = current();
++                require(CPU_COUNT(&mask) == 1 && CPU_ISSET(cpus[i], &mask),
++                        "wrong initial BGZF reader CPU");
++            }
++            gate.admit(i);
++            auto mask = current();
++            require(CPU_EQUAL(&mask, &allowed), "initial reader CPU did not expire");
++        }));
++    }
++    for (auto& reader : readers) {
++        reader.get();
++    }
++    for (bool before : {false, true}) {
++        std::async(std::launch::async, [&] {
++            ReaderGate restricted(nullptr, count, cpus);
++            cpu_set_t subset;
++            CPU_ZERO(&subset);
++            CPU_SET(cpus.back(), &subset);
++            if (!before) {
++                restricted.start(0);
++            }
++            require(!sched_setaffinity(0, sizeof(subset), &subset), "restrict startup test");
++            if (before) {
++                restricted.start(0);
++            }
++            for (unsigned i = 0; i < 5; ++i) {
++                restricted.admit(0);
++                auto mask = current();
++                require(CPU_EQUAL(&mask, &subset), "overrode external reader mask");
++            }
++        }).get();
++    }
++}
++
+@@ -228,0 +281 @@
++    check_count_startup();

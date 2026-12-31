@@ -1,0 +1,8 @@
+size	scenario	task	build	repeat	first	auto_effective	auto_s	t96_s	vs96_pct	same_plan	matching_s
+small	bcf	recode	dev	1	auto	96	0.855432	0.810784	5.507	1	0.810784
+small	bcf	recode	dev	2	96	96	0.827504	0.835503	-0.957	1	0.835503
+small	bcf	recode	dev	3	auto	96	0.861151	0.890153	-3.258	1	0.890153
+small	bcf	recode	dev	4	96	96	0.849921	0.840801	1.085	1	0.840801
+small	bcf	recode	dev	5	auto	96	0.808836	0.836762	-3.337	1	0.836762
+small	bcf	recode	dev	6	96	96	0.843165	0.811963	3.843	1	0.811963
+small	bcf	recode	dev	7	auto	96	0.803646	0.843572	-4.733	1	0.843572

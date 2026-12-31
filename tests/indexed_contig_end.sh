@@ -37,7 +37,7 @@ for type in tbi csi; do
     input="$work/$type.vcf.gz"
     "$bcftools" view --no-version -Oz -o "$input" "$work/input.vcf"
     "$bcftools" index "--$type" "$input"
-    for threads in 1 8 16; do
+    for threads in 1 2 3 8 16; do
         prefix="$work/$type-$threads"
         # Exercise automatic indexed dispatch even on small CI runners.
         VCFTOOLS_NG_TEST_AVAILABLE_THREADS=16 \
@@ -49,6 +49,24 @@ for type in tbi csi; do
         fi
         diff -u "$work/expected.frq.count" "$prefix.frq.count"
     done
+    # Run without a simulated CPU set as well. A valid single sidecar may
+    # be checked during automatic placement. A second, broken sidecar must
+    # still be diagnosed and preserved, even when the other one is valid.
+    "$ng" --gzvcf "$input" --counts --out "$work/$type-auto"
+    cmp "$work/expected.frq.count" "$work/$type-auto.frq.count"
+    other=csi
+    if [[ "$type" == csi ]]; then
+        other=tbi
+    fi
+    printf 'bad index\n' > "$input.$other"
+    "$ng" --gzvcf "$input" --counts --out "$work/$type-both"
+    cmp "$work/expected.frq.count" "$work/$type-both.frq.count"
+    grep -Fxq 'bad index' "$input.$other"
+    if grep -q '^Index probe: reused' "$work/$type-both.log"; then
+        echo "A pair of sidecars reused single-index validation" >&2
+        exit 1
+    fi
+    rm -- "$input.$other"
 done
 
 # An open-ended query can start at the telomeric site itself. Its zero-based

@@ -1,0 +1,13 @@
+scenario	requested	build	rounds	median_s	p90_s	imbalance_pct	median_involuntary
+indexed	96	dev	24	0.724209	0.739562	3.453	5201.5
+indexed	auto	dev	24	0.726063	0.739038	3.555	5139.0
+indexed	96	inherited	24	0.930686	0.987744	39.497	8252.0
+indexed	auto	inherited	24	0.927291	1.000665	38.601	8035.0
+plain	96	dev	24	0.745397	0.772055	3.826	3679.5
+plain	auto	dev	24	0.746374	0.777237	3.810	3791.5
+plain	96	inherited	24	0.947084	1.020965	43.225	7534.0
+plain	auto	inherited	24	0.948797	1.060470	40.743	7294.5
+unindexed	96	dev	24	0.686584	0.699272	4.030	4170.0
+unindexed	auto	dev	24	0.682209	0.694597	3.939	4324.0
+unindexed	96	inherited	24	0.920045	0.980396	46.927	8171.0
+unindexed	auto	inherited	24	0.894429	0.972389	43.600	7740.0

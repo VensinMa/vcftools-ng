@@ -1,12 +1,15 @@
 #include "fast_counts.h"
+#include "bgzf_ranges.h"
 #include "indexed_density.h"
 #include "reader_gate.h"
+#include "resource_budget.h"
 #include "exact_hwe.h"
 #include "numeric_semantics.h"
 #include "ordered_semantics.h"
 #include "output_transaction.h"
 #include "thread_start.h"
 
+#include <htslib/bgzf.h>
 #include <htslib/hts.h>
 #include <htslib/kstring.h>
 #include <htslib/tbx.h>
@@ -18,6 +21,7 @@
 #include <bit>
 #include <cerrno>
 #include <charconv>
+#include <chrono>
 #include <cmath>
 #include <condition_variable>
 #include <cstdint>
@@ -51,6 +55,11 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#if defined(__linux__)
+#include <linux/mempolicy.h>
+#include <sys/syscall.h>
+#endif
+
 namespace vcftools_ng {
 namespace {
 
@@ -58,12 +67,7 @@ constexpr std::uint64_t kMib = 1024ULL * 1024ULL;
 constexpr std::uint64_t kMinimumShardBytes = 1ULL * kMib;
 constexpr std::uint64_t kMaximumShardBytes = 64ULL * kMib;
 constexpr std::uint64_t kTargetActiveInputBytes = 256ULL * kMib;
-// mmap is excellent for development fixtures and other inputs that remain
-// comfortably cacheable.  On very large VCFs, however, parallel page faults
-// defeat kernel readahead and can make the mapped path slower than explicit
-// aligned pread() workers while also inflating RSS by the input size.
-constexpr std::uint64_t kMaximumAutomaticMappingBytes =
-    8ULL * 1024ULL * kMib;
+constexpr std::uint64_t kWideCountBytes = 1024ULL * kMib;
 constexpr std::size_t kMaximumShards = 65536;
 constexpr std::size_t kOutputFlushBytes = 8ULL * 1024ULL * 1024ULL;
 constexpr std::size_t kInlineAlleles = 16;
@@ -126,7 +130,7 @@ struct FileDescriptor {
     int value = -1;
 };
 
-enum class PlainAccess { pread, mapped, cached_subset };
+enum class PlainAccess { pread, mapped, cached };
 
 struct ReadOnlyMapping {
     ReadOnlyMapping(
@@ -146,7 +150,7 @@ struct ReadOnlyMapping {
         if (mapped == MAP_FAILED) {
             return;
         }
-        if (access == PlainAccess::cached_subset) {
+        if (access == PlainAccess::cached) {
             if (!likely_cached(descriptor.value, mapped, size)) {
                 ::munmap(mapped, size);
                 return;
@@ -155,6 +159,12 @@ struct ReadOnlyMapping {
         }
         data = static_cast<const char*>(mapped);
         length = static_cast<std::size_t>(size);
+#if defined(__linux__)
+        const long page = ::sysconf(_SC_PAGESIZE);
+        if (page > 0) {
+            page_size = static_cast<std::size_t>(page);
+        }
+#endif
     }
 
     // This is only an access hint. Keep explicit reads on a cold input or
@@ -208,6 +218,26 @@ struct ReadOnlyMapping {
 #endif
     }
 
+    // Each reader has already handed off its formatted counts. Drop only
+    // full pages inside its input range, leaving shared edge pages to
+    // munmap. This overlaps page-table cleanup with the next round of
+    // parsing. The file and the shared page cache are unchanged.
+    void release_shard(std::uint64_t begin, std::uint64_t end) const noexcept {
+#if defined(__linux__)
+        if (!page_size) {
+            return;
+        }
+        begin = (begin + page_size - 1) / page_size * page_size;
+        end -= end % page_size;
+        if (begin < end) {
+            ::madvise(const_cast<char*>(data) + begin, end - begin, MADV_DONTNEED);
+        }
+#else
+        (void)begin;
+        (void)end;
+#endif
+    }
+
     ~ReadOnlyMapping() {
         if (data != nullptr) {
             ::munmap(const_cast<char*>(data), length);
@@ -219,12 +249,14 @@ struct ReadOnlyMapping {
 
     const char* data = nullptr;
     std::size_t length = 0;
+    std::size_t page_size = 0;
     bool release_pages = false;
     std::size_t released = 0;
 };
 
 PlainAccess plain_access(
-    std::uint64_t file_size, bool mapping_useful, bool small_subset) {
+    std::uint64_t file_size, bool mapping_useful, bool probe_cache,
+    bool prefer_reads = false) {
     const char* override_mode =
         std::getenv("VCFTOOLS_NG_TEST_PLAIN_ACCESS");
     if (override_mode != nullptr && *override_mode != '\0') {
@@ -241,10 +273,12 @@ PlainAccess plain_access(
                 "pread");
         }
     }
-    if (mapping_useful && file_size <= kMaximumAutomaticMappingBytes) {
+    // On a large cold VCF, parallel page faults can defeat readahead.
+    // Map large inputs only after a successful cache probe.
+    if (mapping_useful && !prefer_reads && file_size <= resources::automatic_mapping_bytes) {
         return PlainAccess::mapped;
     }
-    return small_subset ? PlainAccess::cached_subset : PlainAccess::pread;
+    return probe_cache ? PlainAccess::cached : PlainAccess::pread;
 }
 
 struct HeaderDeleter {
@@ -753,7 +787,7 @@ public:
         }
     }
 
-    void append(const ShardOutput& shard) {
+    void append(ShardOutput& shard) {
         for (std::size_t index = 0; index < outputs_.size(); ++index) {
             if (!enabled_[index]) {
                 continue;
@@ -940,34 +974,79 @@ bool contains_position(const std::vector<int>* positions, int position) {
                positions->begin(), positions->end(), position);
 }
 
-std::uint64_t align_plain_offset(
-    std::ifstream& input, std::uint64_t offset,
-    std::uint64_t data_start, std::uint64_t file_size) {
-    if (offset <= data_start) {
-        return data_start;
+// A cut on a line start is already aligned. Probe from the preceding
+// byte up to the next probe, so even a row spanning many cuts is scanned
+// only once. A zero result means the next probe owns the same boundary.
+void align_plain_offsets(
+    const std::string& path, unsigned budget, std::vector<std::uint64_t>& cuts) {
+    const auto count = cuts.size() - 1;
+    if (count <= 1) {
+        return;
     }
-    if (offset >= file_size) {
-        return file_size;
+    FileDescriptor file(::open(path.c_str(), O_RDONLY));
+    if (file.value < 0) {
+        fail("Could not align plain VCF shards: " + path);
     }
-    input.clear();
-    input.seekg(static_cast<std::streamoff>(offset - 1));
-    char previous = '\0';
-    input.get(previous);
-    if (previous == '\n') {
-        return offset;
+    unsigned width = 1;
+    if (budget > 1 && count >= 512 && input::describe_storage(path) != "rotational") {
+        width = std::min({budget, 16u, static_cast<unsigned>(count / 256)});
     }
-    input.seekg(static_cast<std::streamoff>(offset));
-    std::string remainder;
-    std::getline(input, remainder);
-    const auto position = input.tellg();
-    return position < 0
-               ? file_size
-               : static_cast<std::uint64_t>(position);
+    const auto bytes = cuts.back() - cuts.front();
+    const auto nominal = [&](std::size_t i) {
+        // The product of the remainder and i is bounded by the shard
+        // limit squared. Keep byte positions exact on large files.
+        return cuts.front() + bytes / count * i + bytes % count * i / count;
+    };
+    std::atomic<bool> failed{false};
+    const auto cancel = [&] { failed.store(true, std::memory_order_relaxed); };
+    const auto align = [&](unsigned worker) {
+        std::array<char, 16 * 1024> buffer;
+        for (std::size_t i = worker + 1; i < count; i += width) {
+            auto pos = nominal(i) - 1;
+            const auto end = nominal(i + 1) - 1;
+            while (pos < end) {
+                if (failed.load(std::memory_order_relaxed)) {
+                    return;
+                }
+                const auto n = ::pread(file.value, buffer.data(),
+                    std::min<std::uint64_t>(buffer.size(), end - pos),
+                    static_cast<off_t>(pos));
+                if (n < 0 && errno == EINTR) {
+                    continue;
+                }
+                if (n <= 0) {
+                    cancel();
+                    return;
+                }
+                const auto* lf = static_cast<const char*>(
+                    std::memchr(buffer.data(), '\n', static_cast<std::size_t>(n)));
+                if (lf) {
+                    cuts[i] = pos + (lf - buffer.data()) + 1;
+                    break;
+                }
+                pos += static_cast<std::uint64_t>(n);
+            }
+        }
+    };
+    std::vector<std::thread> workers;
+    threads::start_pool(workers, width - 1, "plain-planner", cancel, align);
+    align(width - 1);
+    for (auto& worker : workers) {
+        worker.join();
+    }
+    if (failed.load(std::memory_order_relaxed)) {
+        fail("Could not read plain VCF shard boundaries: " + path);
+    }
+    for (auto i = count - 1; i > 0; --i) {
+        if (cuts[i] == 0) {
+            cuts[i] = cuts[i + 1];
+        }
+    }
 }
 
 std::vector<PlainShard> build_plain_shards(
     const std::string& path, std::uint64_t data_start,
-    std::uint64_t file_size, unsigned requested_threads) {
+    std::uint64_t file_size, unsigned requested_threads, bool whole_counts) {
     if (file_size <= data_start) {
         return {};
     }
@@ -987,27 +1066,27 @@ std::vector<PlainShard> build_plain_shards(
             shard_bytes == 0 || shard_bytes > kMaximumShardBytes) {
             fail("Invalid VCFTOOLS_NG_TEST_PLAIN_SHARD_BYTES");
         }
+    } else if (whole_counts && requested_threads > 1 && bytes < kWideCountBytes) {
+        // Preserve several independent ranges on a small file without
+        // creating a worker for each fraction of a MiB.
+        const auto target = bytes < kTargetActiveInputBytes ? 4 * kMib : 8 * kMib;
+        const auto turns = 1 + (bytes - 1) / (target * requested_threads);
+        shard_bytes = std::max(kMinimumShardBytes, 1 + (bytes - 1) / (turns * requested_threads));
+    } else if (whole_counts && requested_threads >= 16) {
+        // Both mapped and buffered count readers can process a large
+        // shard without keeping a copy of it. Balance the number of
+        // turns across readers and amortize per-shard work.
+        const auto turns = 1 + (bytes - 1) / (16 * kMib * requested_threads);
+        shard_bytes = 1 + (bytes - 1) / (turns * requested_threads);
     }
     const std::size_t count = std::min<std::size_t>(
         kMaximumShards,
         static_cast<std::size_t>(
             (bytes + shard_bytes - 1) / shard_bytes));
-    std::ifstream input(path, std::ios::binary);
-    if (!input) {
-        fail("Could not align plain VCF shards: " + path);
-    }
     std::vector<std::uint64_t> boundaries(count + 1);
     boundaries.front() = data_start;
     boundaries.back() = file_size;
-    for (std::size_t index = 1; index < count; ++index) {
-        boundaries[index] = align_plain_offset(
-            input,
-            data_start +
-                static_cast<std::uint64_t>(
-                    (static_cast<long double>(bytes) * index) /
-                    count),
-            data_start, file_size);
-    }
+    align_plain_offsets(path, requested_threads, boundaries);
     std::vector<PlainShard> shards;
     shards.reserve(count);
     for (std::size_t index = 0; index < count; ++index) {
@@ -2806,43 +2885,17 @@ ShardOutput process_plain_shard(
     std::string& input_bytes, FastWorkerScratch& scratch,
     std::size_t samples,
     const std::vector<std::size_t>& selected_samples,
-    const FastSiteStatPlan& plan, std::string* spare = nullptr) {
+    const FastSiteStatPlan& plan, std::size_t count_read_bytes,
+    std::string* spare = nullptr) {
     const std::uint64_t length = shard.end - shard.begin;
     if (length >
         static_cast<std::uint64_t>(
             std::numeric_limits<std::size_t>::max())) {
         fail("Plain VCF shard is too large for this platform");
     }
-    std::string_view shard_bytes;
-    if (mapped_input != nullptr) {
-        shard_bytes = std::string_view(
-            mapped_input + static_cast<std::size_t>(shard.begin),
-            static_cast<std::size_t>(length));
-    } else {
-        input_bytes.resize(static_cast<std::size_t>(length));
-        std::size_t read_total = 0;
-        while (read_total < input_bytes.size()) {
-            const ssize_t count = ::pread(
-                descriptor, input_bytes.data() + read_total,
-                input_bytes.size() - read_total,
-                static_cast<off_t>(shard.begin + read_total));
-            if (count < 0) {
-                if (errno == EINTR) {
-                    continue;
-                }
-                const std::string error = std::strerror(errno);
-                fail("Could not read plain VCF shard: " + error);
-            }
-            if (count == 0) {
-                fail("Plain VCF ended inside an aligned shard");
-            }
-            read_total += static_cast<std::size_t>(count);
-        }
-        shard_bytes = input_bytes;
-    }
-
+    const auto bytes = static_cast<std::size_t>(length);
     ShardOutput result;
-    const std::size_t reserve = shard_bytes.size() / 48;
+    const std::size_t reserve = bytes / 48;
     if (plan.freq || plan.freq2) {
         result.text[artifact_index(Artifact::freq)].reserve(reserve);
     }
@@ -2871,28 +2924,74 @@ ShardOutput process_plain_shard(
             // Aligned shard sizes vary slightly. Grow only when the actual
             // output does not fit, avoiding a reserve-induced doubling.
         } else {
-            result.recode_text.reserve(shard_bytes.size());
+            result.recode_text.reserve(bytes);
         }
     }
     // Selection follows header order. Keep original column indices for masks
     // and populations, but skip the unselected suffix of each plain VCF row.
     const std::size_t sample_scan_count =
         selected_samples.empty() ? samples : selected_samples.back() + 1;
-    std::size_t begin = 0;
     scratch.begin_shard();
-    while (begin < shard_bytes.size()) {
-        std::size_t end = shard_bytes.find('\n', begin);
-        if (end == std::string::npos) {
-            end = shard_bytes.size();
+    const auto parse = [&](std::string_view data, bool last) {
+        std::size_t begin = 0;
+        while (begin < data.size()) {
+            auto end = data.find('\n', begin);
+            if (end == std::string_view::npos) {
+                if (!last) {
+                    break;
+                }
+                end = data.size();
+            }
+            if (end > begin) {
+                result.kept += append_site_stat_record(
+                    data.substr(begin, end - begin),
+                    sample_scan_count, selected_samples, plan, scratch, result,
+                    !plan.input_worker_budget.has_value());
+                ++result.records;
+            }
+            begin = end == data.size() ? end : end + 1;
         }
-        if (end > begin) {
-            result.kept += append_site_stat_record(
-                shard_bytes.substr(begin, end - begin),
-                sample_scan_count, selected_samples, plan, scratch, result,
-                !plan.input_worker_budget.has_value());
-            ++result.records;
+        return begin;
+    };
+    if (mapped_input) {
+        parse({mapped_input + static_cast<std::size_t>(shard.begin), bytes}, true);
+        return result;
+    }
+
+    // Shard boundaries are record-aligned, individual reads are not.
+    // Keep the unfinished line contiguous, growing the buffer only for
+    // a line that spans a full window. The last row may have no LF.
+    auto window = plan.counts_only() ? std::min(bytes, count_read_bytes) : bytes;
+    std::size_t carry = 0;
+    std::size_t offset = 0;
+    while (offset < bytes) {
+        if (carry == window) {
+            window += std::min(window, bytes - window);
         }
-        begin = end == shard_bytes.size() ? end : end + 1;
+        if (input_bytes.size() < window) {
+            input_bytes.resize(window);
+        }
+        const auto count = ::pread(
+            descriptor, input_bytes.data() + carry,
+            std::min(bytes - offset, window - carry),
+            static_cast<off_t>(shard.begin + offset));
+        if (count < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            const std::string error = std::strerror(errno);
+            fail("Could not read plain VCF shard: " + error);
+        }
+        if (count == 0) {
+            fail("Plain VCF ended inside an aligned shard");
+        }
+        offset += static_cast<std::size_t>(count);
+        const auto total = carry + static_cast<std::size_t>(count);
+        const auto used = parse({input_bytes.data(), total}, offset == bytes);
+        carry = total - used;
+        if (used && carry) {
+            std::memmove(input_bytes.data(), input_bytes.data() + used, carry);
+        }
     }
     return result;
 }
@@ -2901,6 +3000,7 @@ FastSiteStatsSummary run_plain_site_stats(
     const std::string& input_path,
     const std::string& output_prefix,
     unsigned requested_threads,
+    input::AutomaticCpu* jobs,
     const FastSiteStatPlan& plan,
     std::uint16_t capabilities) {
     const std::uint64_t file_size =
@@ -2951,20 +3051,35 @@ FastSiteStatsSummary run_plain_site_stats(
         for (const auto index : selected_samples) {
             names.push_back(header.sample_names[index]);
         }
-        effective_plan.recode_sink(input::read_text_vcf_header(
-            header_input.get(), input_path, names));
+        auto text = input::read_text_vcf_header(header_input.get(), input_path, names);
+        effective_plan.recode_sink(text);
     }
-    const auto shards = build_plain_shards(
-        input_path, header.data_start, file_size,
-        requested_threads);
     const bool mapping_useful =
         requested_threads > 1 ||
         plan.position_selection_active() ||
         plan.sample_selection_active();
     const bool small_subset = requested_threads > 1 &&
         !selected_samples.empty() && selected_samples.size() <= header.samples / 4;
+    const bool whole_counts = plan.counts_only() && !plan.sample_selection_active() &&
+        !plan.position_selection_active();
+    // Full recodes copy most of each surviving line to an ordered writer.
+    // Reuse a private input buffer per reader for sustained scans. On the
+    // server this avoids the large timing spread seen with mapped input.
+    const bool prefer_reads = requested_threads >= 8 && file_size >= kTargetActiveInputBytes &&
+        plan.recode && !plan.sample_selection_active() &&
+        !plan.position_selection_active() && !plan.advanced_statistics_active();
+    const auto count_read_bytes = resources::count_read_bytes(file_size, requested_threads);
+    const bool probe_cache = small_subset ||
+        (whole_counts && resources::probe_count_mapping(file_size, requested_threads) &&
+         !(jobs && jobs->spread_counts()));
     ReadOnlyMapping mapping(
-        input_path, file_size, plain_access(file_size, mapping_useful, small_subset));
+        input_path, file_size, plain_access(file_size, mapping_useful, probe_cache, prefer_reads));
+    const auto shards = build_plain_shards(
+        input_path, header.data_start, file_size,
+        requested_threads, whole_counts);
+    if (whole_counts && jobs && !plan.input_worker_budget) {
+        requested_threads = jobs->count_readers(requested_threads);
+    }
     const unsigned worker_count =
         requested_threads == 0
             ? 0
@@ -2994,7 +3109,7 @@ FastSiteStatsSummary run_plain_site_stats(
             auto result = process_plain_shard(
                 descriptor.value, mapping.data, shard,
                 input_bytes, scratch, header.samples,
-                selected_samples, effective_plan);
+                selected_samples, effective_plan, count_read_bytes);
             outputs.append(result);
             records += result.records;
             kept += result.kept;
@@ -3039,14 +3154,31 @@ FastSiteStatsSummary run_plain_site_stats(
                          shards.size() > 2ULL * worker_count &&
                          (file_size - header.data_start) / shards.size() <=
                              16 * kMib;
+    const bool release_by_reader = mapping.data && worker_count > 1 && whole_counts;
+    input::CountReaderPlacement placement(
+        release_by_reader && jobs ? jobs->count_nodes(worker_count) : input::CpuNodes{},
+        whole_counts && jobs ? jobs->count_targets(worker_count) : input::cpu_layout::Cpus{});
+    // Only a bounded, counts-only scan can finish out of input order
+    // without waiting for a slot. A later band may otherwise block the
+    // worker that must produce the next shard for the ordered consumer.
+    const bool interleave = release_by_reader && jobs && jobs->split_counts() &&
+        worker_count >= 32 && shards.size() > worker_count &&
+        shards.size() <= 4ULL * worker_count;
+    if (interleave) {
+        std::cerr << "Count shard bands: 4\n";
+    }
     std::vector<std::string> returned(recycle ? worker_count : 0);
     const auto max_reusable = 2 * target_size;
     std::vector<std::optional<ShardOutput>> completed(shards.size());
     std::mutex mutex;
     std::condition_variable available;
-    // Round-robin ownership and a one-turn window mean each commit
-    // frees exactly one slot, for the same worker on its next turn.
-    std::vector<std::condition_variable> admission(worker_count);
+    // Buffered counts can claim work as readers finish. Wake the
+    // producer of the next eligible ordinal even when its worker varies.
+    // Recoding keeps fixed ownership to reuse the previous output buffer.
+    const bool dynamic = whole_counts && !mapping.data && shards.size() > worker_count;
+    const std::size_t ahead = (dynamic ? 3ULL : 1ULL) * worker_count;
+    std::atomic<std::size_t> next_shard{0};
+    std::vector<std::condition_variable> admission(dynamic ? shards.size() : worker_count);
     std::size_t next_commit = 0;
     std::atomic<bool> cancelled{false};
     std::exception_ptr error;
@@ -3069,6 +3201,7 @@ FastSiteStatsSummary run_plain_site_stats(
         workers, worker_count, "plain", cancel,
         [&](unsigned worker) {
             try {
+                placement.enter(worker);
                 FileDescriptor descriptor(
                     mapping.data == nullptr
                         ? ::open(input_path.c_str(), O_RDONLY)
@@ -3081,23 +3214,27 @@ FastSiteStatsSummary run_plain_site_stats(
                 std::string input_bytes;
                 std::string spare;
                 FastWorkerScratch scratch(capabilities);
-                for (std::size_t index = worker;
-                     index < shards.size();
-                     index += worker_count) {
+                const auto claim = [&] {
+                    return next_shard.fetch_add(1, std::memory_order_relaxed);
+                };
+                for (std::size_t slot = dynamic ? claim() : worker; slot < shards.size();
+                     slot = dynamic ? claim() : slot + worker_count) {
+                    const auto index = interleave
+                        ? input::interleaved_count_index(slot, shards.size()) : slot;
                     if (cancelled.load(std::memory_order_relaxed)) {
                         return;
                     }
                     auto result = process_plain_shard(
                         descriptor.value, mapping.data, shards[index],
                         input_bytes, scratch, header.samples,
-                        selected_samples, effective_plan, &spare);
+                        selected_samples, effective_plan, count_read_bytes, &spare);
                     bool ready;
                     {
                         std::unique_lock lock(mutex);
-                        admission[worker].wait(lock, [&] {
+                        admission[dynamic ? index : worker].wait(lock, [&] {
                             return cancelled.load(
                                        std::memory_order_relaxed) ||
-                                   index < next_commit + worker_count;
+                                   interleave || index < next_commit + ahead;
                         });
                         if (cancelled.load(
                                 std::memory_order_relaxed)) {
@@ -3111,6 +3248,9 @@ FastSiteStatsSummary run_plain_site_stats(
                     }
                     if (ready) {
                         available.notify_one();
+                    }
+                    if (release_by_reader) {
+                        mapping.release_shard(shards[index].begin, shards[index].end);
                     }
                 }
             } catch (...) {
@@ -3138,11 +3278,13 @@ FastSiteStatsSummary run_plain_site_stats(
                     next_commit = index + 1;
                 }
             }
-            if (!recycle && index + worker_count < shards.size()) {
-                admission[index % worker_count].notify_one();
+            if (!recycle && !interleave && index + ahead < shards.size()) {
+                admission[dynamic ? index + ahead : index % worker_count].notify_one();
             }
             outputs.append(*result);
-            mapping.release_through(shards[index].end);
+            if (!release_by_reader) {
+                mapping.release_through(shards[index].end);
+            }
             records += result->records;
             kept += result->kept;
             if (recycle) {
@@ -3167,6 +3309,7 @@ FastSiteStatsSummary run_plain_site_stats(
     for (auto& worker : workers) {
         worker.join();
     }
+    placement.report();
     if (error) {
         std::rethrow_exception(error);
     }
@@ -3531,23 +3674,74 @@ hts_pos_t header_contig_length(
 // are a scheduling hint only, never an endpoint or a bound on valid rows.
 struct IndexedLayout {
     std::vector<IndexedShard> shards;
+    std::vector<std::int64_t> blocks;
     std::size_t recode_reserve = 0;
 };
 
+struct IndexedContig {
+    int tid = -1;
+    hts_pos_t length = HTS_POS_MAX;
+    std::uint64_t records = 0;
+};
+
+// For a complete scan, use the validated index to locate physical cuts.
+// Coordinate overlap and the final contig length never decide which rows
+// are emitted. Fall back to tabix if the hints are too sparse or expensive.
+std::vector<std::int64_t> indexed_block_starts(
+    tbx_t* index, const std::vector<IndexedContig>& contigs,
+    std::int64_t first, std::uint64_t size) {
+    if (first < 0 || size < 64 * kMib ||
+        size > (std::numeric_limits<std::int64_t>::max() >> 16)) {
+        return {};
+    }
+    auto previous = static_cast<std::uint64_t>(first) >> 16;
+    if (previous >= size) {
+        return {};
+    }
+    std::vector<std::int64_t> starts{first};
+    std::size_t remaining = density::max_probes;
+    for (const auto& contig : contigs) {
+        if (contig.length == HTS_POS_MAX || contig.length <= 0 ||
+            1 + (contig.length - 1) / density::tile > static_cast<hts_pos_t>(remaining)) {
+            return {};
+        }
+        for (hts_pos_t p = 0; p < contig.length; p += density::tile) {
+            --remaining;
+            IteratorPtr it(tbx_itr_queryi(index, contig.tid, p, p + density::tile));
+            if (!it) {
+                return {};
+            }
+            if (!it->n_off) {
+                continue;
+            }
+            const auto offset = it->off[0].u >> 16;
+            if (offset < previous + kMib / 2) {
+                continue;
+            }
+            if (offset - previous > 8 * kMib || offset >= size ||
+                starts.size() == input::max_bgzf_ranges) {
+                return {};
+            }
+            starts.push_back(static_cast<std::int64_t>(offset << 16));
+            previous = offset;
+        }
+    }
+    if (size - previous > 8 * kMib) {
+        return {};
+    }
+    return starts;
+}
+
 IndexedLayout build_indexed_shards(
     tbx_t* index, bcf_hdr_t* header, unsigned threads,
-    const std::set<std::string>& selected, bool plain_recode) {
+    const std::set<std::string>& selected, bool recode,
+    std::int64_t first, std::uint64_t size) {
     int count = 0;
     const char** names = tbx_seqnames(index, &count);
     if (count > 0 && names == nullptr) {
         fail("Could not read indexed VCF contig names");
     }
-    struct Contig {
-        int tid = -1;
-        hts_pos_t length = HTS_POS_MAX;
-        std::uint64_t records = 0;
-    };
-    std::vector<Contig> contigs;
+    std::vector<IndexedContig> contigs;
     contigs.reserve(std::max(0, count));
     std::uint64_t total_records = 0;
     for (int tid = 0; tid < count; ++tid) {
@@ -3567,7 +3761,7 @@ IndexedLayout build_indexed_shards(
             std::free(const_cast<char**>(names));
             fail("Could not read VCF index statistics");
         }
-        contigs.push_back(Contig{
+        contigs.push_back(IndexedContig{
             .tid = tid,
             .length = header_contig_length(header, names[tid]),
             .records = mapped,
@@ -3578,7 +3772,14 @@ IndexedLayout build_indexed_shards(
 
     std::size_t target = std::max<std::size_t>(1, threads) * 8;
     IndexedLayout layout;
-    if (plain_recode && total_records) {
+    if (first >= 0 && selected.empty()) {
+        layout.blocks = indexed_block_starts(index, contigs, first, size);
+        if (!layout.blocks.empty()) {
+            std::cerr << "Indexed BGZF block ranges: " << layout.blocks.size() << '\n';
+            return layout;
+        }
+    }
+    if (recode && total_records) {
         // A worker should not have to accumulate an entire chromosome of
         // formatted data before the ordered writer can make progress.
         constexpr std::size_t cells = 256 * 1024;
@@ -3680,9 +3881,61 @@ unsigned descriptor_limited_workers(
         std::max<std::size_t>(1, shards));
 }
 
-FastSiteStatsSummary run_indexed_site_stats(
+std::vector<std::int64_t> plan_bgzf_ranges(
+    const std::string& path, std::int64_t first, unsigned threads) {
+    std::error_code error;
+    const auto size = std::filesystem::file_size(path, error);
+    if (error || first < 0 || (static_cast<std::uint64_t>(first) >> 16) > size ||
+        size > (std::numeric_limits<std::int64_t>::max() >> 16)) {
+        return {};
+    }
+    input::BgzfSpan span;
+    // On a warm file, avoid copying the compressed payload just to look at
+    // headers. On a cold or unowned file use bounded sequential reads.
+    ReadOnlyMapping mapping(path, size, PlainAccess::cached);
+    if (mapping.data) {
+        const auto* data = reinterpret_cast<const unsigned char*>(mapping.data);
+        auto starts = input::parallel_bgzf_ranges(data, size, first, threads,
+            [&](std::uint64_t begin, std::uint64_t end) {
+                // The spans start on MiB boundaries. Discard only this
+                // process's translations; a retry can still read the map.
+                ::madvise(const_cast<char*>(mapping.data) + begin, end - begin, MADV_DONTNEED);
+            });
+        if (!starts.empty()) {
+            return starts;
+        }
+        span.scan(size, first, size, input::max_bgzf_ranges, [&](std::uint64_t offset) {
+            mapping.release_through(offset);
+            return data + offset;
+        });
+        return std::move(span.starts);
+    }
+    std::ifstream file(path, std::ios::binary);
+    if (!file) {
+        return {};
+    }
+    std::vector<unsigned char> buffer(std::min<std::uint64_t>(kMib, size));
+    std::uint64_t base = 0, end = 0;
+    span.scan(size, first, size, input::max_bgzf_ranges, [&](std::uint64_t offset) -> const unsigned char* {
+        if (offset + 18 > end) {
+            base = offset;
+            file.seekg(static_cast<std::streamoff>(base));
+            const auto length = std::min<std::uint64_t>(buffer.size(), size - base);
+            if (!file.read(reinterpret_cast<char*>(buffer.data()),
+                           static_cast<std::streamsize>(length))) {
+                return nullptr;
+            }
+            end = base + length;
+        }
+        return buffer.data() + (offset - base);
+    });
+    return std::move(span.starts);
+}
+
+FastSiteStatsSummary run_parallel_bgzf_stats(
     const std::string& input_path,
     const std::string& index_path,
+    std::vector<std::int64_t> unindexed_blocks,
     const std::string& output_prefix,
     unsigned requested_threads,
     unsigned worker_budget,
@@ -3692,33 +3945,105 @@ FastSiteStatsSummary run_indexed_site_stats(
     std::uint16_t capabilities) {
     HtsFilePtr probe(hts_open(input_path.c_str(), "r"));
     if (!probe) {
-        fail("Could not open indexed VCF: " + input_path);
+        fail("Could not open BGZF VCF: " + input_path);
     }
     HeaderPtr header(bcf_hdr_read(probe.get()));
     if (!header) {
-        fail("Could not read indexed VCF header: " + input_path);
+        fail("Could not read BGZF VCF header: " + input_path);
     }
     const std::size_t samples =
         static_cast<std::size_t>(bcf_hdr_nsamples(header.get()));
+    auto* fp = hts_get_bgzfp(probe.get());
+    const std::int64_t first = fp && plan.counts_only() ? bgzf_tell(fp) : -1;
     probe.reset();
 
-    TbxPtr index(tbx_index_load2(
-        input_path.c_str(), index_path.c_str()));
-    if (!index) {
-        fail("Could not load selected VCF index: " + index_path);
+    TbxPtr index;
+    IndexedLayout layout;
+    if (unindexed_blocks.empty()) {
+        index.reset(tbx_index_load2(input_path.c_str(), index_path.c_str()));
+        if (!index) {
+            fail("Could not load selected VCF index: " + index_path);
+        }
+        std::error_code error;
+        const auto size = first < 0 ? 0 : std::filesystem::file_size(input_path, error);
+        layout = build_indexed_shards(
+            index.get(), header.get(), requested_threads, selected, plan.recode,
+            first, error ? 0 : size);
+    } else {
+        layout.blocks = std::move(unindexed_blocks);
+        if (plan.recode) {
+            layout.recode_reserve = 4 * kMib;
+        }
     }
-    const bool plain_recode = plan.recode && !plan.input_worker_budget.has_value();
-    const auto layout = build_indexed_shards(
-        index.get(), header.get(), requested_threads, selected, plain_recode);
-    const auto& shards = layout.shards;
+    const auto& blocks = layout.blocks;
+    const auto shard_count = blocks.empty() ? layout.shards.size() : blocks.size();
     const unsigned worker_count =
         worker_budget == 0
             ? 0
             : descriptor_limited_workers(
-                  worker_budget, shards.size());
+                  worker_budget, shard_count);
     const std::vector<std::size_t> all_samples;
 
     OrderedArtifactSet outputs(output_prefix, plan, samples);
+
+    // Both kinds of range feed the same parser and ordered result queue.
+    const auto read_shard = [&](htsFile* input, KStringBuffer& line,
+                                FastWorkerScratch& scratch, std::size_t ordinal,
+                                std::string* spare = nullptr) {
+        ShardOutput result;
+        if (spare && !spare->empty()) {
+            result.recode_text.swap(*spare);
+            result.recode_text.clear();
+        } else if (layout.recode_reserve) {
+            result.recode_text.reserve(layout.recode_reserve);
+        }
+        scratch.begin_shard();
+        const auto append = [&](std::string_view text) {
+            result.kept += append_site_stat_record(
+                text, samples, all_samples, plan, scratch, result, true);
+            ++result.records;
+        };
+        int status = 0;
+        if (blocks.empty()) {
+            const auto& shard = layout.shards[ordinal];
+            IteratorPtr iterator(tbx_itr_queryi(
+                index.get(), shard.tid, shard.begin, shard.end));
+            if (!iterator) {
+                fail("Could not create tabix region iterator");
+            }
+            while ((status = tbx_itr_next(
+                        input, index.get(), iterator.get(), &line.value)) >= 0) {
+                const std::string_view text(line.value.s, line.value.l);
+                const hts_pos_t position = record_position(text);
+                if (position >= shard.begin &&
+                    (shard.end == HTS_POS_MAX || position < shard.end)) {
+                    append(text);
+                }
+            }
+        } else {
+            auto* fp = hts_get_bgzfp(input);
+            if (!fp || bgzf_seek(fp, blocks[ordinal], SEEK_SET) < 0) {
+                fail("Could not seek to BGZF block");
+            }
+            // Shard zero starts immediately after #CHROM. Every subsequent
+            // cut belongs to the preceding shard, including a line starting
+            // exactly at the cut. Discard through its first newline here.
+            if (ordinal) {
+                status = bgzf_getline(fp, '\n', &line.value);
+            }
+            while (status >= 0 && (ordinal + 1 == blocks.size() ||
+                                   bgzf_tell(fp) <= blocks[ordinal + 1])) {
+                status = bgzf_getline(fp, '\n', &line.value);
+                if (status >= 0) {
+                    append({line.value.s, line.value.l});
+                }
+            }
+        }
+        if (status < -1) {
+            fail("HTSlib failed while reading BGZF VCF shard " + std::to_string(ordinal));
+        }
+        return result;
+    };
 
     if (worker_count == 0) {
         HtsFilePtr input(hts_open(input_path.c_str(), "r"));
@@ -3729,32 +4054,8 @@ FastSiteStatsSummary run_indexed_site_stats(
         FastWorkerScratch scratch(capabilities);
         std::uint64_t records = 0;
         std::uint64_t kept = 0;
-        for (const auto& shard : shards) {
-            IteratorPtr iterator(tbx_itr_queryi(
-                index.get(), shard.tid, shard.begin, shard.end));
-            if (!iterator) {
-                fail("Could not create tabix region iterator");
-            }
-            ShardOutput result;
-            scratch.begin_shard();
-            int status = 0;
-            while ((status = tbx_itr_next(
-                        input.get(), index.get(), iterator.get(),
-                        &line.value)) >= 0) {
-                const std::string_view text(line.value.s, line.value.l);
-                const hts_pos_t position = record_position(text);
-                if (position < shard.begin ||
-                    (shard.end != HTS_POS_MAX &&
-                     position >= shard.end)) {
-                    continue;
-                }
-                result.kept += append_site_stat_record(
-                    text, samples, all_samples, plan, scratch, result);
-                ++result.records;
-            }
-            if (status < -1) {
-                fail("HTSlib failed while reading indexed VCF shard");
-            }
+        for (std::size_t ordinal = 0; ordinal < shard_count; ++ordinal) {
+            auto result = read_shard(input.get(), line, scratch, ordinal);
             outputs.append(result);
             records += result.records;
             kept += result.kept;
@@ -3767,7 +4068,7 @@ FastSiteStatsSummary run_indexed_site_stats(
             .input_threads = 1,
             .hts_io_threads = 0,
             .hts_coordinator_threads = 0,
-            .planned_shards = shards.size(),
+            .planned_shards = shard_count,
             .backend = plan.recode
                            ? "fast-filter-recode-indexed-bgzf"
                            : plan.counts_only()
@@ -3781,18 +4082,39 @@ FastSiteStatsSummary run_indexed_site_stats(
         };
     }
 
-    std::vector<std::optional<ShardOutput>> completed(shards.size());
+    // The plain sink has consumed a buffer when append returns. Return
+    // it under the next commit lock, for whichever reader finishes next.
+    // A compressed sink can retain the text, and owns its own buffers.
+    const bool recycle = plan.recode && !plan.input_worker_budget &&
+                         shard_count > 2ULL * worker_count;
+    std::vector<std::string> returned;
+    if (recycle) {
+        returned.reserve(worker_count);
+    }
+    std::string written;
+    std::vector<std::optional<ShardOutput>> completed(shard_count);
     std::mutex mutex;
     std::condition_variable available;
     // Each ordinal has exactly one producer. Advancing the ordered window
     // admits at most one new ordinal, so avoid waking every blocked worker.
-    std::vector<std::condition_variable> admission(shards.size());
+    std::vector<std::condition_variable> admission(shard_count);
     std::size_t next_commit = 0;
     // Counts have just one compact output. Let those workers stay busy
     // behind a slow shard without expanding the multi-output/recode queue.
     const std::size_t maximum_ahead =
         std::max<std::size_t>(1, worker_count) * (plan.counts_only() ? 3 : 1);
-    input::ReaderGate gate(plan.recode ? nullptr : jobs, worker_count);
+    input::ReaderGate gate(
+        plan.recode ? nullptr : jobs, worker_count,
+        jobs && plan.counts_only() && blocks.size() >= 4ULL * worker_count
+            ? jobs->count_startup_cpus(worker_count) : input::cpu_layout::Cpus{});
+    // Avoid an initial rush of readers just as the writer is creating
+    // its compression pool. Sparse output opens the gate after one window.
+    unsigned active_readers = resources::busy_recode_readers(
+        worker_count, plan.compression_worker_budget);
+    if (active_readers < worker_count) {
+        gate.set_limit(active_readers);
+    }
+    std::size_t window_bytes = 0;
     std::atomic<std::size_t> next_shard{0};
     std::atomic<bool> cancelled{false};
     std::exception_ptr error;
@@ -3816,55 +4138,23 @@ FastSiteStatsSummary run_indexed_site_stats(
         workers, worker_count, "indexed", cancel,
         [&](unsigned worker) {
             try {
+                gate.start(worker);
                 HtsFilePtr input(hts_open(input_path.c_str(), "r"));
                 if (!input) {
-                    fail("Could not open indexed VCF worker");
+                    fail("Could not open BGZF VCF worker");
                 }
                 KStringBuffer line;
                 FastWorkerScratch scratch(capabilities);
+                std::string spare;
                 while (!cancelled.load(std::memory_order_relaxed)) {
                     gate.admit(worker);
                     const std::size_t ordinal =
                         next_shard.fetch_add(
                             1, std::memory_order_relaxed);
-                    if (ordinal >= shards.size()) {
+                    if (ordinal >= shard_count) {
                         return;
                     }
-                    const auto& shard = shards[ordinal];
-                    IteratorPtr iterator(tbx_itr_queryi(
-                        index.get(), shard.tid,
-                        shard.begin, shard.end));
-                    if (!iterator) {
-                        fail("Could not create tabix region iterator");
-                    }
-                    ShardOutput result;
-                    if (layout.recode_reserve > result.recode_text.capacity()) {
-                        result.recode_text.reserve(layout.recode_reserve);
-                    }
-                    scratch.begin_shard();
-                    int status = 0;
-                    while ((status = tbx_itr_next(
-                                input.get(), index.get(),
-                                iterator.get(), &line.value)) >= 0) {
-                        const std::string_view text(
-                            line.value.s, line.value.l);
-                        const hts_pos_t position =
-                            record_position(text);
-                        if (position < shard.begin ||
-                            (shard.end != HTS_POS_MAX &&
-                             position >= shard.end)) {
-                            continue;
-                        }
-                        result.kept += append_site_stat_record(
-                            text, samples, all_samples, plan,
-                            scratch, result);
-                        ++result.records;
-                    }
-                    if (status < -1) {
-                        fail(
-                            "HTSlib failed while reading indexed VCF shard " +
-                            std::to_string(ordinal));
-                    }
+                    auto result = read_shard(input.get(), line, scratch, ordinal, &spare);
                     bool ready;
                     {
                         std::unique_lock lock(mutex);
@@ -3880,6 +4170,10 @@ FastSiteStatsSummary run_indexed_site_stats(
                         if (cancelled.load(
                                 std::memory_order_relaxed)) {
                             return;
+                        }
+                        if (!returned.empty()) {
+                            spare.swap(returned.back());
+                            returned.pop_back();
                         }
                         completed[ordinal] = std::move(result);
                         ready = ordinal == next_commit;
@@ -3897,7 +4191,7 @@ FastSiteStatsSummary run_indexed_site_stats(
     std::uint64_t kept = 0;
     try {
         for (std::size_t ordinal = 0;
-             ordinal < shards.size(); ++ordinal) {
+             ordinal < shard_count; ++ordinal) {
             std::optional<ShardOutput> result;
             {
                 std::unique_lock lock(mutex);
@@ -3908,15 +4202,33 @@ FastSiteStatsSummary run_indexed_site_stats(
                 if (cancelled.load(std::memory_order_relaxed)) {
                     break;
                 }
+                if (!written.empty() && returned.size() < worker_count) {
+                    returned.emplace_back().swap(written);
+                }
                 result = std::move(completed[ordinal]);
                 completed[ordinal].reset();
                 next_commit = ordinal + 1;
             }
-            if (ordinal + maximum_ahead < shards.size()) {
+            if (ordinal + maximum_ahead < shard_count) {
                 admission[ordinal + maximum_ahead].notify_one();
             }
             gate.poll();
+            // A compressed sink can move the completed text into its queue.
+            const auto recode_bytes = result->recode_text.size();
             outputs.append(*result);
+            if (recycle && ordinal + worker_count < shard_count && recode_bytes &&
+                result->recode_text.capacity() <= 16 * kMib) {
+                written.swap(result->recode_text);
+            }
+            if (plan.compression_worker_budget && worker_count > 32) {
+                window_bytes += recode_bytes;
+                if ((ordinal + 1) % 8 == 0) {
+                    active_readers = resources::recode_reader_limit(
+                        worker_count, plan.compression_worker_budget, active_readers, window_bytes);
+                    gate.set_limit(active_readers);
+                    window_bytes = 0;
+                }
+            }
             records += result->records;
             kept += result->kept;
         }
@@ -3939,15 +4251,18 @@ FastSiteStatsSummary run_indexed_site_stats(
         .input_threads = worker_count,
         .hts_io_threads = 0,
         .hts_coordinator_threads = 0,
-        .planned_shards = shards.size(),
-        .backend =
-            plan.recode
+        .planned_shards = shard_count,
+        .backend = !index
+            ? (plan.recode ? "fast-filter-recode-bgzf-blocks" :
+               plan.counts_only() ? "fast-counts-bgzf-blocks" : "fast-site-stats-bgzf-blocks")
+            : plan.recode
                 ? "fast-filter-recode-indexed-bgzf"
                 : plan.counts_only()
                 ? "fast-counts-indexed-bgzf"
                 : "fast-site-stats-indexed-bgzf",
-        .description =
-            (plan.recode
+        .description = !index ? "ordered BGZF block ranges without a coordinate index"
+            : !blocks.empty() ? "ordered BGZF block ranges via " + index_path
+            : (plan.recode
                  ? "ordered tabix regions with direct filtering/recode via "
                  : "ordered tabix regions with direct site statistics via ") +
             index_path,
@@ -3955,6 +4270,51 @@ FastSiteStatsSummary run_indexed_site_stats(
 }
 
 }  // namespace
+
+input::CountCache count_cache(const std::string& path, std::uintmax_t bytes) {
+#if defined(__linux__) && defined(SYS_get_mempolicy)
+    if (bytes < 32 * kMib || bytes > resources::automatic_mapping_bytes ||
+        bytes > std::numeric_limits<std::size_t>::max()) {
+        return {};
+    }
+    // Linux may conceal mincore residency on files owned by someone
+    // else. Never request a node for an absent or unverified page.
+    const long page = ::sysconf(_SC_PAGESIZE);
+    FileDescriptor fd(::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK));
+    struct stat st {};
+    if (page <= 0 || fd.value < 0 || ::fstat(fd.value, &st) ||
+        !S_ISREG(st.st_mode) || st.st_uid != ::geteuid() ||
+        static_cast<std::uintmax_t>(st.st_size) != bytes) {
+        return {};
+    }
+    void* base = ::mmap(nullptr, bytes, PROT_READ, MAP_PRIVATE, fd.value, 0);
+    if (base == MAP_FAILED) {
+        return {};
+    }
+    // Probe the midpoint of each band. The query neither migrates
+    // pages nor changes the process's memory allocation policy.
+    std::array<int, 16> nodes{};
+    std::size_t i = 0;
+    for (; i < nodes.size(); ++i) {
+        const auto index = (bytes / page) * (2 * i + 1) / (2 * nodes.size());
+        auto* addr = static_cast<char*>(base) + index * page;
+        unsigned char resident = 0;
+        if (::mincore(addr, page, &resident) || !(resident & 1) ||
+            ::syscall(SYS_get_mempolicy, &nodes[i], nullptr, 0UL, addr,
+                      MPOL_F_ADDR | MPOL_F_NODE) || nodes[i] < 0) {
+            break;
+        }
+    }
+    ::munmap(base, bytes);
+    if (i == nodes.size()) {
+        return input::CountCache::classify(nodes);
+    }
+#else
+    (void)path;
+    (void)bytes;
+#endif
+    return {};
+}
 
 std::optional<FastSiteStatsSummary> run_fast_text_site_stats(
     const std::string& output_prefix,
@@ -3984,31 +4344,37 @@ std::optional<FastSiteStatsSummary> run_fast_text_site_stats(
          effective_plan.sample_selection_active())) {
         return std::nullopt;
     }
-    // Full scans producing plain VCF have a single ordered writer.
-    // Mapped counts also benefit from keeping page faults on one node.
-    // Keep explicit budgets, streaming fallback, compressed output,
-    // selections and larger pread-based counts on their normal policies.
+    // Plain output has one ordered writer. Once it saturates, using
+    // the whole CPU allowance for readers also fragments the input.
+    // Use the same width for workers and shards, whether the allowance
+    // came from --threads or automatic placement. Locality is optional.
     const auto local_threads = [&](bool plain) {
-        constexpr unsigned width = 32;
-        if (threads <= width || !options.jobs || !options.jobs->tracks_readers() ||
-            options.requested_backend != input::Backend::automatic ||
-            !options.selected_contigs.empty() || effective_plan.input_worker_budget ||
+        unsigned width = resources::ordered_text_readers;
+        if (options.requested_backend != input::Backend::automatic ||
+            effective_plan.input_worker_budget ||
             effective_plan.sample_selection_active() ||
             effective_plan.position_selection_active() ||
             effective_plan.advanced_statistics_active()) {
             return threads;
         }
         if (!effective_plan.recode) {
-            if (!plain || !effective_plan.counts_only() ||
-                plain_access(std::filesystem::file_size(input_path), true, false) !=
-                    PlainAccess::mapped) {
-                return threads;
+            const auto size = plain && effective_plan.counts_only()
+                ? std::filesystem::file_size(input_path) : 0;
+            width = resources::short_count_readers(size);
+            if (!width ||
+                plain_access(size, true, false) != PlainAccess::mapped) {
+                return options.jobs ? options.jobs->physical_readers(threads) : threads;
             }
-        }
-        if (!options.jobs->localize_stream(width)) {
+        } else if (!options.selected_contigs.empty()) {
             return threads;
         }
-        std::cerr << "Text CPUs on one NUMA node: " << width << '\n';
+        if (threads <= width) {
+            return threads;
+        }
+        if (options.jobs && options.jobs->localize_stream(width)) {
+            std::cerr << "Text CPUs on one NUMA node: " << width << '\n';
+        }
+        std::cerr << "Text reader budget: " << width << '\n';
         return width;
     };
     if (compression == no_compression) {
@@ -4023,27 +4389,40 @@ std::optional<FastSiteStatsSummary> run_fast_text_site_stats(
             ? *effective_plan.input_worker_budget : local_threads(true);
         return run_plain_site_stats(
             input_path, output_prefix,
-            worker_threads, effective_plan,
+            worker_threads, options.jobs, effective_plan,
             capabilities);
     }
     const bool is_bgzf = compression == bgzf;
     if (effective_plan.recode) {
-        const std::string header =
-            input::read_text_vcf_header(probe.get(), input_path);
+        auto header = input::read_text_vcf_header(probe.get(), input_path);
         effective_plan.recode_sink(header);
     }
     if (is_bgzf) {
         probe.reset();
         input::SourceOptions effective_options = options;
         effective_options.total_threads = threads;
-        const std::string index_path =
-            input::prepare_variant_index(effective_options);
-        if (!index_path.empty()) {
-            const auto count = local_threads(false);
+        const auto access = input::prepare_text_access(effective_options);
+        std::vector<std::int64_t> blocks;
+        if (access.data_start >= 0) {
+            const auto start = std::chrono::steady_clock::now();
+            blocks = plan_bgzf_ranges(input_path, access.data_start, threads);
+            std::cerr << "BGZF range planning: "
+                      << std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count()
+                      << " seconds\n";
+            if (blocks.empty()) {
+                std::cerr << "BGZF block layout unavailable, using stream\n";
+            }
+        }
+        if (!access.path.empty() || !blocks.empty()) {
+            auto count = local_threads(false);
+            if (options.jobs && !blocks.empty() && effective_plan.counts_only() &&
+                !effective_plan.input_worker_budget) {
+                count = options.jobs->count_readers(count, true);
+            }
             const unsigned worker_threads =
                 effective_plan.input_worker_budget.value_or(count);
-            return run_indexed_site_stats(
-                input_path, index_path, output_prefix,
+            return run_parallel_bgzf_stats(
+                input_path, access.path, std::move(blocks), output_prefix,
                 count, worker_threads, options.selected_contigs, options.jobs,
                 effective_plan, capabilities);
         }

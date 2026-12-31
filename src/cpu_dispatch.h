@@ -3,7 +3,9 @@
 #include "cpu_layout.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
+#include <optional>
 #include <tuple>
 #include <vector>
 
@@ -18,6 +20,76 @@ struct CpuTopology {
     std::vector<cpu_layout::Cpus> siblings;
     unsigned physical = 0;
     bool paired = true;
+    std::vector<unsigned> node_ids;
+
+    // On two large symmetric nodes, buffered full counts reach their
+    // bandwidth plateau around 32 physical readers per node. Keep at
+    // least two thirds of the physical cores on wider machines.
+    unsigned count_scan_limit() const noexcept {
+        if (nodes.size() != 2 || nodes[0].size() != nodes[1].size() || physical <= 64) {
+            return physical;
+        }
+        return std::max(64U, physical - physical / 3);
+    }
+
+    // A mapped count scan can saturate a single large node when nearly
+    // all input pages reside there. Avoid shrinking small or asymmetric
+    // allocations. Linux node IDs need not start at zero or be contiguous.
+    cpu_layout::Cpus count_cores(int id, unsigned width) const {
+        if (id < 0 || nodes.size() != 2 || node_ids.size() != nodes.size() ||
+            nodes[0].size() < 32 || nodes[0].size() != nodes[1].size()) {
+            return {};
+        }
+        const auto first = std::find(node_ids.begin(), node_ids.end(), static_cast<unsigned>(id));
+        if (first == node_ids.end()) {
+            return {};
+        }
+        const auto local = static_cast<std::size_t>(first - node_ids.begin());
+        const auto take = std::min<std::size_t>(width, nodes[local].size());
+        return {nodes[local].begin(), nodes[local].begin() + take};
+    }
+
+    CpuNodes worker_nodes(const cpu_layout::Cpus& allocation) const {
+        if (nodes.size() != 2 || !std::is_sorted(allocation.begin(), allocation.end())) {
+            return {};
+        }
+        CpuNodes result(2);
+        for (unsigned n = 0; n < 2; ++n) {
+            for (unsigned cpu : nodes[n]) {
+                if (std::binary_search(allocation.begin(), allocation.end(), cpu)) {
+                    result[n].push_back(cpu);
+                }
+            }
+        }
+        if (result[0].empty() || result[1].empty() ||
+            result[0].size() + result[1].size() != allocation.size()) {
+            return {};
+        }
+        return result;
+    }
+
+    // A short compression pool can finish before Linux moves newly
+    // created threads off the producer's socket. Distribute the prefix
+    // of the pool too, in proportion to the physical cores we actually
+    // own. A missing or partial topology leaves the inherited mask alone.
+    cpu_layout::Cpus output_cores(const cpu_layout::Cpus& allocation,
+                                  unsigned workers) const {
+        if (!workers || workers >= allocation.size()) {
+            return {};
+        }
+        const auto parts = worker_nodes(allocation);
+        if (parts.empty()) {
+            return {};
+        }
+        cpu_layout::Cpus result;
+        result.reserve(workers);
+        std::array<std::size_t, 2> used{};
+        while (result.size() < workers) {
+            const auto next = used[0] * parts[1].size() <= used[1] * parts[0].size() ? 0u : 1u;
+            result.push_back(parts[next][used[next]++]);
+        }
+        return result;
+    }
 
     bool supports_wide_pair(unsigned logical) const {
         return paired && nodes.size() == 2 && nodes[0].size() == nodes[1].size() &&
@@ -44,6 +116,60 @@ struct CpuTopology {
             });
         }
         return count;
+    }
+
+    // load was sampled under the placement lock. An initial mask in an
+    // earlier command's log can outlive its reservation by many milliseconds.
+    unsigned busy_cores(const std::vector<unsigned>& load,
+                        const cpu_layout::Cpus& filter = {}) const {
+        unsigned used = 0;
+        for (const auto& node : nodes) {
+            for (unsigned leader : node) {
+                if (!filter.empty() && !uses_core(leader, filter)) {
+                    continue;
+                }
+                if (leader >= siblings.size()) {
+                    return physical;
+                }
+                const auto& core = siblings[leader];
+                used += core.empty() || std::any_of(core.begin(), core.end(), [&](unsigned cpu) {
+                    return cpu >= load.size() || load[cpu] != 0;
+                });
+            }
+        }
+        return used;
+    }
+
+    // Keep BCF input, formatting and ordered consumption together. Only
+    // split a multi-node allocation containing one representative per core.
+    // The complement of the returned CPUs is reserved for BGZF output.
+    cpu_layout::Cpus stream_cores(const cpu_layout::Cpus& allocation, unsigned width) const {
+        if (!width || width >= allocation.size() || allocation.size() > physical ||
+            !std::is_sorted(allocation.begin(), allocation.end())) {
+            return {};
+        }
+        cpu_layout::Cpus selected;
+        std::size_t matched = 0;
+        unsigned occupied = 0;
+        for (const auto& node : nodes) {
+            const auto before = matched;
+            for (unsigned leader : node) {
+                if (std::binary_search(allocation.begin(), allocation.end(), leader)) {
+                    ++matched;
+                    if (selected.size() < width) {
+                        selected.push_back(leader);
+                    }
+                }
+            }
+            occupied += matched != before;
+            if (selected.size() < width) {
+                selected.clear();
+            }
+        }
+        if (matched != allocation.size() || occupied < 2) {
+            return {};
+        }
+        return selected;
     }
 
     // A narrow pool may fit within one node only if each worker can
@@ -136,18 +262,171 @@ inline std::vector<unsigned> reader_groups(const CpuNodes& groups, unsigned work
     return result;
 }
 
+// Large count scans keep a private read window on each core. Use
+// different last-level caches before filling another slot on a cache.
+// The topology contains only physical representatives in the allowed set.
+template<class Lookup>
+inline cpu_layout::Cpus count_scan_cores(const CpuNodes& nodes, unsigned width, Lookup lookup) {
+    if (width < 2) {
+        return {};
+    }
+    const auto interleave = [width](const CpuNodes& groups) {
+        cpu_layout::Cpus result;
+        for (std::size_t i = 0; result.size() < width; ++i) {
+            const auto before = result.size();
+            for (const auto& group : groups) {
+                if (i < group.size()) {
+                    result.push_back(group[i]);
+                    if (result.size() == width) {
+                        break;
+                    }
+                }
+            }
+            if (result.size() == before) {
+                break;
+            }
+        }
+        return result;
+    };
+
+    CpuNodes ordered;
+    bool multiple_caches = false;
+    for (const auto& node : nodes) {
+        if (node.empty()) {
+            continue;
+        }
+        const auto groups = cache_groups(node, lookup);
+        if (groups.empty()) {
+            return {};
+        }
+        multiple_caches |= groups.size() > 1;
+        ordered.push_back(interleave(groups));
+    }
+    auto cpus = interleave(ordered);
+    if (!multiple_caches || cpus.size() != width) {
+        return {};
+    }
+    std::sort(cpus.begin(), cpus.end());
+    if (std::adjacent_find(cpus.begin(), cpus.end()) != cpus.end()) {
+        return {};
+    }
+    return cpus;
+}
+
+struct CountCache {
+    int node = -1;
+    bool interleave = false;
+
+    // Cache pages concentrated on one node favour local readers. If
+    // instead a long prefix and suffix are on different nodes, readers
+    // can process both concurrently. Leave finer mixtures alone.
+    static CountCache classify(std::array<int, 16> nodes) {
+        unsigned changes = 0;
+        for (std::size_t i = 0; i < nodes.size(); ++i) {
+            if (nodes[i] < 0) {
+                return {};
+            }
+            changes += i && nodes[i] != nodes[i - 1];
+        }
+        std::sort(nodes.begin(), nodes.end());
+        const auto node = nodes[nodes.size() / 2];
+        const auto local = std::count(nodes.begin(), nodes.end(), node);
+        // A contiguous run covering at least two thirds of the file is
+        // enough to saturate one socket. Demand stronger evidence for
+        // scattered pages.
+        if (local >= 13 || (changes == 1 && local >= 11)) {
+            return {.node = node};
+        }
+        return {.interleave = changes == 1};
+    }
+};
+
+// Linux may start an entire short-lived pool on one NUMA node, even
+// with a two-node affinity mask. Count actual arrivals under the caller's
+// lock. Only intervene if the first eight all land on the same node.
+struct CountStartup {
+    CpuNodes nodes;
+    std::array<std::size_t, 2> placed{};
+    bool redirect = false;
+
+    std::optional<unsigned> target(unsigned cpu) {
+        if (nodes.size() != 2 || nodes[0].empty() || nodes[1].empty()) {
+            return {};
+        }
+        const unsigned here = std::binary_search(nodes[0].begin(), nodes[0].end(), cpu) ? 0 : 1;
+        if (here && !std::binary_search(nodes[1].begin(), nodes[1].end(), cpu)) {
+            return {};
+        }
+        const auto other = 1u - here;
+        if (placed[0] + placed[1] == 7 && placed[other] == 0) {
+            redirect = true;
+        }
+        if (redirect && placed[other] < nodes[other].size() &&
+            placed[here] * nodes[other].size() >= placed[other] * nodes[here].size()) {
+            return nodes[other][placed[other]++];
+        }
+        ++placed[here];
+        return {};
+    }
+};
+
+// Transpose four adjacent bands without padding. The first count % 4
+// bands have one additional shard. Every slot maps to one distinct index.
+inline constexpr std::size_t interleaved_count_index(std::size_t slot, std::size_t count) {
+    const auto band = slot % 4;
+    return band * (count / 4) + std::min(band, count % 4) + slot / 4;
+}
+
 struct ReaderHints {
     unsigned count_smt_budget = 0;
     bool adaptive = false;
     bool elastic = false;
+    unsigned local_width = 0;
+    unsigned short_count_readers = 0;
+    bool mapped_counts = false;
+    bool spread_counts = false;
+    CountCache cache{};
+    bool plan_count_ranges = false;
+
+    // Count header and topology I/O against the startup window. A
+    // small scan can already leave half the physical cores for peers.
+    unsigned discovery_ms(unsigned physical) const {
+        if (short_count_readers && short_count_readers <= physical / 2) {
+            return 0;
+        }
+        // On an unindexed BGZF count the block scan itself gives new
+        // commands time to register. Recheck before starting readers.
+        if (plan_count_ranges) {
+            return 1;
+        }
+        return mapped_counts ? 2 : 3;
+    }
 };
 
 struct CpuGroup {
     unsigned automatic = 0;
     unsigned fixed = 0;
     unsigned requested = 0;
+    unsigned placed_defaults = 0;
 
     unsigned size() const { return automatic + fixed; }
+
+    // A count scan may already be running by the time a second wave of
+    // processes registers. Share the remaining physical cores among the
+    // jobs that still need a placement, keeping manual reservations intact.
+    unsigned pending_count_share(unsigned width, unsigned capacity,
+                                 const CpuTopology& topology,
+                                 const std::vector<unsigned>& load) const {
+        if (!placed_defaults || fixed || placed_defaults >= automatic) {
+            return width;
+        }
+        const auto used = topology.busy_cores(load);
+        const auto waiting = automatic - placed_defaults;
+        if (used < capacity) {
+            width = std::min(width, 1u + (capacity - used - 1) / waiting);
+        }
+        return width;
+    }
 
     // A default scan next to one explicit request can share cores via
     // SMT. Avoid loading a single node when the unused physical cores
@@ -210,8 +489,11 @@ struct CpuGroup {
 // With no peers, balance a job that cannot fit on a single NUMA node.
 // Use the fewest nodes necessary. Start with the smallest chosen node so
 // sparse masks never leave a larger node with too many CPUs to supply.
-// An empty result delegates a local or full-width job to normal placement.
-inline cpu_layout::Cpus balanced_split(const CpuNodes& nodes, std::size_t need) {
+// Leave room on the largest node for a known single-node stage. If it
+// cannot fit anywhere, retain the normal split. An empty result delegates
+// a local or full-width job to normal placement.
+inline cpu_layout::Cpus balanced_split(const CpuNodes& nodes, std::size_t need,
+                                        std::size_t local_width = 0) {
     std::size_t total = 0;
     for (const auto& node : nodes) {
         if (node.size() >= need) {
@@ -235,11 +517,17 @@ inline cpu_layout::Cpus balanced_split(const CpuNodes& nodes, std::size_t need) 
     for (std::size_t room = 0; room < need; ++count) {
         room += nodes[order[count]].size();
     }
+    if (local_width > nodes[order.front()].size()) {
+        local_width = 0;
+    }
     cpu_layout::Cpus result;
     result.reserve(need);
     while (count) {
         const auto& node = nodes[order[count - 1]];
-        const auto take = std::min(need / count, node.size());
+        auto take = std::min(need / count, node.size());
+        if (count > 1) {
+            take = std::min(take, need - local_width);
+        }
         result.insert(result.end(), node.begin(), node.begin() + take);
         need -= take;
         --count;

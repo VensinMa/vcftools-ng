@@ -1,0 +1,8 @@
+size	scenario	task	build	requested	effective	runs	median_s	min_s	max_s	mad_pct	sites_per_s	backend	readers	compute	shards	plans	best_manual	vs_best_pct	best_lower	vs_lower_pct	check
+small	unindexed	compressed	dev	auto	96	25	0.682269	0.662303	0.719161	1.323	337110	fast-filter-recode-bgzf-blocks	96	fused	367	1	128	-0.155	128	-0.155	ok
+small	unindexed	compressed	dev	64	64	25	0.915423	0.885935	0.928963	0.535	251250	fast-filter-recode-bgzf-blocks	64	fused	367	1	128	33.965	-	-	ok
+small	unindexed	compressed	dev	95	95	25	0.688259	0.658015	0.705841	0.858	334177	fast-filter-recode-bgzf-blocks	95	fused	367	1	128	0.721	64	-24.815	ok
+small	unindexed	compressed	dev	96	96	25	0.685145	0.665728	0.701674	1.210	335695	fast-filter-recode-bgzf-blocks	96	fused	367	1	128	0.266	95	-0.452	ok
+small	unindexed	compressed	dev	97	97	25	0.687676	0.666396	0.709158	0.705	334460	fast-filter-recode-bgzf-blocks	96	fused	367	1	128	0.636	96	0.369	ok
+small	unindexed	compressed	dev	128	128	25	0.683330	0.666103	0.706341	0.721	336587	fast-filter-recode-bgzf-blocks	96	fused	367	1	128	0.000	96	-0.265	ok
+small	unindexed	compressed	dev	192	192	25	0.686212	0.664242	0.725231	0.953	335173	fast-filter-recode-bgzf-blocks	96	fused	367	1	128	0.422	128	0.422	ok

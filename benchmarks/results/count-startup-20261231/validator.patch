@@ -1,0 +1,16 @@
+--- a/benchmarks/check-count-startup.py
++++ b/benchmarks/check-count-startup.py
+@@ -170,2 +170,7 @@
+-    require(info == {"utc": info["utc"], **protocol(info["rounds"], {
+-        "previous": previous, "candidate": candidate})}, "Changed startup experiment")
++    expected_protocol = protocol(info["rounds"], {"previous": previous, "candidate": candidate})
++    # The first collector used the same schedule, parser and data checks.
++    # Only its post-run validator expected a skip count for the fixed
++    # control, which does not change affinity and emits no such counter.
++    if info["comparison"] == "a9d29db1913eefcbf32afaa379b961c1189c0eb0f50e8796b61611cd758420ed":
++        expected_protocol["comparison"] = info["comparison"]
++    require(info == {"utc": info["utc"], **expected_protocol}, "Changed startup experiment")
+@@ -184 +189,2 @@
+-                and r["affinity_skips"] == "0" and r["new_csi"] == "0"
++                and r["affinity_skips"] == ("-" if (build, budget) == ("previous", "192") else "0")
++                and r["new_csi"] == "0"

@@ -120,13 +120,11 @@ and the number of contigs. When the size estimate adds windows, their
 first allocation reserves up to 4 MiB. Otherwise each string grows on demand. The estimates do not determine which rows
 are read. Each contig retains an open final interval.
 
-With the automatic input backend and no explicit thread setting, eligible
-whole-file VCF scans can use 32 physical cores on one NUMA node if the
-initial allocation spans multiple nodes and a single node can fit them.
-This choice applies to plain VCF output and plain VCF counts eligible for
-memory mapping at up to 8 GiB. It excludes selected sites, subsets of
-samples and compressed output. This policy leaves large-file counts on
-the existing read path. The log distinguishes `Effective threads` from
+With the automatic input backend, eligible whole-file VCF recodes to
+plain VCF use at most 32 readers, preferably on one NUMA node. Both
+automatic and explicit CPU limits follow this rule. It excludes selected
+sites, subsets of samples and compressed output. Plain VCF counts size
+their reader pool according to the input size. The log distinguishes `Effective threads` from
 `Text CPUs on one NUMA node` and `Input threads`.
 
 The general pipeline overlaps up to three batches. For a compressed BCF
@@ -163,8 +161,16 @@ construction. It covers `--freq`, `--freq2`, `--counts`, `--missing-site`,
 applies the same direct kernel to Plain/BGZF VCF recode with
 the common seven-filter workload. v0.13.1 adds direct position and sample
 selection plus compact ordered pi, Tajima, and FST reductions. Plain VCF
-workers use aligned read-only mapped ranges for cacheable inputs up to 8 GiB
-and bounded aligned pread above that threshold, while indexed BGZF workers
+workers can use aligned read-only mapped ranges for inputs up to 8 GiB.
+Larger inputs normally use bounded aligned reads. A lone Linux count job
+on non-rotational storage can spread readers over physical cores in
+different L3 caches. On this dual 48-core host, large single-job counts
+use at most 64 readers. Readers claim aligned shards as they finish and
+reuse a buffer that grows for long records. It starts at 256 KiB through
+32 GiB with at least eight readers, and 1 MiB otherwise. Without this placement,
+whole-file counts with at least eight readers can use a mapping through
+32 GiB if the cache probes pass. Above 32 GiB they use bounded reads.
+Indexed BGZF workers
 query ordered tabix regions. Recode and statistics can share one
 scan, and all worker output is bounded and committed in exact input order.
 v0.13.2 adds the complete ten-filter production path, cached DeepVariant/GATK
@@ -253,6 +259,29 @@ the technical archive and do not compete with the current usage guidance.
 
 ### CPU budgets
 
+> **Source builds of 1.0.2-dev.** A single job with the same available
+> budget now uses the same reader and shard sizing in both modes. Eligible
+> whole-file text recodes to plain VCF stop at 32 readers. Mapped VCF
+> counts below 256 MiB aim for 2 MiB per reader, with a limit of 8–48
+> before applying the CPU and shard limits. On dual-socket Linux hosts
+> a lone count can select CPUs near cached pages or read two sections
+> concurrently without binding memory. See `Count cache node`,
+> `Count shard bands`, `Count readers redirected` and `Input threads` in the log. Larger scans can
+> use all physical cores. A full BGZF VCF
+> scan can split at block boundaries without
+> creating a CSI. Eligible large BGZF counts can use all SMT pairs with or
+> without an index. With enough ranges, each reader starts on a distinct
+> logical CPU for the first three ranges, then uses the job's CPU set.
+> See `BGZF count startup CPUs` and `Reader affinity skips`.
+> When a parallel text scan writes only BGZF VCF and
+> spans two NUMA nodes, a wide pool can place output workers in proportion
+> to the cores reserved on each node. `BGZF text output CPU targets` logs
+> the planned capacity. Actual worker counts depend on the output volume.
+> The release settings below describe v1.0.1.
+> [Scheduling details](docs/architecture/adaptive-input-backends.md#reader-budgets-and-placement)
+> · [Server measurements](benchmarks/results/threads-20261229/README.zh-CN.md)
+> · [BGZF startup measurements](benchmarks/results/count-startup-20261231/README.zh-CN.md)
+
 `--threads N` or `-t N` sets a ceiling of N CPUs, subject to scheduler,
 affinity, cgroup and hardware limits. Linux checks the process's cgroup and
 its visible ancestors at conventional v2 and v1 CPU mounts. A fractional
@@ -319,9 +348,13 @@ from different shells. No launcher or memory binding is involved.
   return to their original groups when the full reservation is restored.
   Late arrivals can keep room to grow within the initial CPU allocation.
   Output order and the memory policy stay unchanged.
-- Default jobs allow about 3 ms from the start of allocation to discover
-  simultaneous commands. With peers they poll about every 0.5 ms, allowing
-  4.5 ms after a new arrival, up to an 18 ms deadline. A simultaneous group
+- Default jobs normally allow 3 ms from the start of allocation to discover
+  simultaneous commands, including file inspection. Mapped plain counts use
+  2 ms and can skip the remaining wait when they need at most half the cores.
+  A short unindexed BGZF count can use a 1 ms window and check again after
+  planning block ranges. With peers, jobs poll about every 0.5 ms and allow
+  8 ms after an arrival, or 4.5 ms if a job already held a reservation.
+  The deadline is 18 ms from the start of allocation. A simultaneous group
   of default jobs can stop waiting once a peer has reserved its CPUs.
   Manual jobs skip this delay. Both modes use a
   12 ms retry deadline for the startup placement lock. Long indexed scans
@@ -342,7 +375,7 @@ from different shells. No launcher or memory binding is involved.
   `Reader affinity skips` counts failed or skipped
   attempts to apply a change, including external restrictions.
 
-The development build can automatically use all visible logical CPUs, up to
+v1.0.1 can automatically use all visible logical CPUs, up to
 192, only when all of the following conditions hold.
 
 - Linux startup coordination succeeds and this process is alone in its group.

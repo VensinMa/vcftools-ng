@@ -1,0 +1,6 @@
+size	scenario	task	build	requested	effective	runs	median_s	min_s	max_s	mad_pct	sites_per_s	backend	readers	compute	shards	plans	best_manual	vs_best_pct	best_lower	vs_lower_pct	check
+small	bcf	recode	dev	auto	96	25	0.870690	0.813237	0.945721	2.381	264158	stream	1	16	0	1	64	0.046	64	0.046	ok
+small	bcf	recode	dev	64	64	25	0.870292	0.827716	0.978126	1.730	264279	stream	1	16	0	1	64	0.000	-	-	ok
+small	bcf	recode	dev	96	96	25	0.892536	0.825675	0.933854	2.397	257693	stream	1	16	0	1	64	2.556	64	2.556	ok
+small	bcf	recode	dev	128	128	25	0.871831	0.815655	0.997337	2.828	263813	stream	1	16	0	1	64	0.177	64	0.177	ok
+small	bcf	recode	dev	192	192	25	0.875250	0.827186	0.992004	2.379	262782	stream	1	16	0	1	64	0.570	64	0.570	ok

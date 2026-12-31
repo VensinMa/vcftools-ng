@@ -1,0 +1,123 @@
+--- a/src/automatic_cpu.h
++++ b/src/automatic_cpu.h
+@@ -85,2 +85 @@
+-        if (split_ && !CPU_EQUAL(&split_->pipeline, &split_->allocation) &&
+-            on_pipeline_cpus()) {
++        if (split_ && on_pipeline_cpus()) {
+@@ -331,22 +329,0 @@
+-    // A wide text recode shares its full reservation with the reader
+-    // pool. Only compressors and the optional writer select individual
+-    // cores. Never shrink the main thread or its future reader threads.
+-    bool spread_text_output(unsigned output) {
+-#if defined(__linux__) && defined(F_OFD_SETLK)
+-        if (fd_ < 0 || split_ || cache_nodes_ != 2) {
+-            return false;
+-        }
+-        OutputPlacement plan{};
+-        plan.output = topology_.output_cores(initial_, output);
+-        if (plan.output.empty() || !owns_mask(plan.allocation)) {
+-            return false;
+-        }
+-        plan.pipeline = plan.allocation;
+-        split_ = std::move(plan);
+-        return true;
+-#else
+-        (void)output;
+-        return false;
+-#endif
+-    }
+-
+@@ -366 +343 @@
+-        OutputPlacement split{};
++        StreamSplit split{};
+@@ -474 +451 @@
+-            return topology_.worker_nodes(initial_);
++            return topology_.count_nodes(initial_);
+@@ -550 +527 @@
+-    struct OutputPlacement {
++    struct StreamSplit {
+@@ -555 +532 @@
+-    std::optional<OutputPlacement> split_;
++    std::optional<StreamSplit> split_;
+--- a/src/cpu_dispatch.h
++++ b/src/cpu_dispatch.h
+@@ -52 +52 @@
+-    CpuNodes worker_nodes(const cpu_layout::Cpus& allocation) const {
++    CpuNodes count_nodes(const cpu_layout::Cpus& allocation) const {
+@@ -67,23 +66,0 @@
+-        }
+-        return result;
+-    }
+-
+-    // A short compression pool can finish before Linux moves newly
+-    // created threads off the producer's socket. Distribute the prefix
+-    // of the pool too, in proportion to the physical cores we actually
+-    // own. A missing or partial topology leaves the inherited mask alone.
+-    cpu_layout::Cpus output_cores(const cpu_layout::Cpus& allocation,
+-                                  unsigned workers) const {
+-        if (!workers || workers >= allocation.size()) {
+-            return {};
+-        }
+-        const auto parts = worker_nodes(allocation);
+-        if (parts.empty()) {
+-            return {};
+-        }
+-        cpu_layout::Cpus result;
+-        result.reserve(workers);
+-        std::array<std::size_t, 2> used{};
+-        while (result.size() < workers) {
+-            const auto next = used[0] * parts[1].size() <= used[1] * parts[0].size() ? 0u : 1u;
+-            result.push_back(parts[next][used[next]++]);
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -7462,11 +7461,0 @@
+-            fast_options.active_background_threads =
+-                fused_bgzf_resources->compression_threads +
+-                fused_bgzf_resources->queue.separate_writer;
+-            const bool spread = parallel_to_bgzf_only && jobs &&
+-                options.input_backend == vcftools_ng::input::Backend::automatic &&
+-                fused_bgzf_resources->queue.separate_writer &&
+-                jobs->spread_text_output(fast_options.active_background_threads);
+-            if (spread) {
+-                std::cerr << "BGZF text output CPU targets: "
+-                          << fast_options.active_background_threads << '\n';
+-            }
+@@ -7478,2 +7467,4 @@
+-                    fused_bgzf_resources->grow_on_demand,
+-                    spread ? jobs : nullptr);
++                    fused_bgzf_resources->grow_on_demand);
++            fast_options.active_background_threads =
++                fused_bgzf_resources->compression_threads +
++                fused_bgzf_resources->queue.separate_writer;
+--- a/tests/cpu_layout.cpp
++++ b/tests/cpu_layout.cpp
+@@ -331,11 +331,3 @@
+-    require(paired.worker_nodes({0, 4, 6, 48, 59}) == CpuNodes{{0, 4, 6}, {48, 59}} &&
+-            paired.worker_nodes({0, 4, 6}).empty() && paired.worker_nodes({0, 48, 99}).empty() &&
+-            paired.worker_nodes({48, 0}).empty(), "workers need a valid split among physical cores");
+-    require(paired.output_cores(parse_list("0-95"), 6) == Cpus{0, 48, 1, 49, 2, 50} &&
+-            paired.output_cores({0, 4, 6, 48, 59}, 4) == Cpus{0, 48, 4, 59},
+-            "the first active output workers should span the reserved nodes");
+-    require(paired.output_cores({0, 4}, 1).empty() &&
+-            paired.output_cores({0, 48, 96}, 2).empty() &&
+-            paired.output_cores({0, 48}, 0).empty() &&
+-            paired.output_cores({0, 48}, 2).empty() &&
+-            paired.output_cores({0, 48}, 3).empty(), "leave unsupported output masks unchanged");
++    require(paired.count_nodes({0, 4, 6, 48, 59}) == CpuNodes{{0, 4, 6}, {48, 59}} &&
++            paired.count_nodes({0, 4, 6}).empty() && paired.count_nodes({0, 48, 99}).empty() &&
++            paired.count_nodes({48, 0}).empty(), "count workers need a valid split among physical cores");
+@@ -344,13 +336 @@
+-        const auto parts = paired.worker_nodes(allocation);
+-        auto targets = paired.output_cores(allocation, width - 1);
+-        require(targets.size() == width - 1, "incomplete worker allocation");
+-        unsigned left = 0;
+-        for (unsigned i = 0; i < targets.size(); ++i) {
+-            left += targets[i] < 48;
+-            const auto right = i + 1 - left;
+-            require(left <= right + 1 && right <= left + 1,
+-                    "both nodes must contribute to each balanced prefix");
+-        }
+-        std::sort(targets.begin(), targets.end());
+-        require(std::includes(allocation.begin(), allocation.end(), targets.begin(), targets.end()),
+-                "each output worker needs a different reserved core");
++        const auto parts = paired.count_nodes(allocation);

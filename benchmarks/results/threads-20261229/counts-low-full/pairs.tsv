@@ -1,0 +1,10 @@
+size	scenario	task	build	repeat	first	auto_effective	auto_s	t96_s	vs96_pct	same_plan	matching_s
+full	plain	counts	dev	1	auto	96	1.541518	1.538255	0.212	1	1.538255
+full	plain	counts	dev	2	96	96	1.489594	1.520362	-2.024	1	1.520362
+full	plain	counts	dev	3	auto	96	1.548549	1.561272	-0.815	1	1.561272
+full	plain	counts	dev	4	96	96	1.547111	1.554112	-0.450	1	1.554112
+full	plain	counts	dev	5	auto	96	1.558947	1.484274	5.031	1	1.484274
+full	plain	counts	dev	6	96	96	1.483158	1.532548	-3.223	1	1.532548
+full	plain	counts	dev	7	auto	96	1.494624	1.550129	-3.581	1	1.550129
+full	plain	counts	dev	8	96	96	1.520354	1.523801	-0.226	1	1.523801
+full	plain	counts	dev	9	auto	96	1.596543	1.561131	2.268	1	1.561131

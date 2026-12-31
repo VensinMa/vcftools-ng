@@ -132,19 +132,29 @@ test -s "$work/indexed.bcf.csi"
 cp "$work/indexed.vcf.gz" "$work/auto.vcf.gz"
 "$ng" \
     --gzvcf "$work/auto.vcf.gz" --threads 2 --recode \
+    --out "$work/auto-block" >"$work/auto-block.stdout" 2>"$work/auto-block.log"
+test ! -e "$work/auto.vcf.gz.csi"
+grep -Fqx 'Selected backend: fast-filter-recode-bgzf-blocks' "$work/auto-block.log"
+grep -Fqx 'Index used: no' "$work/auto-block.log"
+grep -Eq '^BGZF range planning: [0-9.e+-]+ seconds$' "$work/auto-block.log"
+
+# A regional query still needs coordinates. Even on a large CPU budget
+# the serial tabix parser only needs a small number of inflate workers.
+VCFTOOLS_NG_TEST_AVAILABLE_THREADS=8 "$ng" \
+    --gzvcf "$work/auto.vcf.gz" --threads 8 --counts --chr chr1 \
     --out "$work/auto-csi" \
     >"$work/auto-csi.stdout" 2>"$work/auto-csi.stderr"
 test -s "$work/auto.vcf.gz.csi"
 grep -Fqx 'Existing sidecar: none' "$work/auto-csi.log"
 grep -Fqx 'Decision: build CSI' "$work/auto-csi.log"
 grep -Fqx \
-    'Index build threads: 0 bcftools background (strict process-tree budget 2; 2 vcftools-ng background already active)' \
+    'Index build threads: 3 bcftools background (strict process-tree budget 8; 0 vcftools-ng background already active)' \
     "$work/auto-csi.log"
 grep -Eq '^Index build time: [0-9.]+ seconds$' \
     "$work/auto-csi.log"
 grep -Fqx 'Index build result: PASS' "$work/auto-csi.log"
 grep -Fqx 'Index type: CSI' "$work/auto-csi.log"
-grep -Fqx 'Selected backend: fast-filter-recode-indexed-bgzf' \
+grep -Fqx 'Selected backend: fast-counts-indexed-bgzf' \
     "$work/auto-csi.log"
 grep -Fqx 'Index used: yes' "$work/auto-csi.log"
 

@@ -1,0 +1,289 @@
+{
+  "base": "b4c393b1786765a04753469552965cf8d3d273cf",
+  "earlier_manifest": "2be4d58227aadc730d2afd9c37fd32f81434f6d9ad42789d9f4332274bf28e1b",
+  "extra_regressions": [
+    "adaptive_counts",
+    "adaptive_index_policy"
+  ],
+  "native": "ce07d5c70035bded118a64cb036d0520d8abf7396f4dd976fa8af4e71f3f38d6",
+  "native_tests": {
+    "dev": [
+      {
+        "name": "resource_budget",
+        "passed": true
+      },
+      {
+        "name": "cpu_layout",
+        "passed": true
+      },
+      {
+        "name": "bgzf_planner",
+        "passed": true
+      },
+      {
+        "name": "bgzf_ranges",
+        "passed": true
+      },
+      {
+        "name": "numa_batch",
+        "passed": true
+      },
+      {
+        "name": "install_shared",
+        "passed": true
+      },
+      {
+        "name": "v1_release",
+        "passed": true
+      },
+      {
+        "name": "reader_gate",
+        "passed": true
+      },
+      {
+        "name": "auto_cpu",
+        "passed": true
+      },
+      {
+        "name": "plain_shard_queue",
+        "passed": true
+      },
+      {
+        "name": "ld_popcount",
+        "passed": true
+      },
+      {
+        "name": "ld_input",
+        "passed": true
+      },
+      {
+        "name": "recode_mask_spans",
+        "passed": true
+      },
+      {
+        "name": "thread_start_failure",
+        "passed": true
+      },
+      {
+        "name": "help_output",
+        "passed": true
+      },
+      {
+        "name": "run_logging",
+        "passed": true
+      },
+      {
+        "name": "indexed_contig_end",
+        "passed": true
+      },
+      {
+        "name": "bcf_stream_recode",
+        "passed": true
+      },
+      {
+        "name": "ld_compressed",
+        "passed": true
+      },
+      {
+        "name": "ld_dynamic_shards",
+        "passed": true
+      },
+      {
+        "name": "sparse_positions",
+        "passed": true
+      },
+      {
+        "name": "recode_header",
+        "passed": true
+      },
+      {
+        "name": "indexed_samples",
+        "passed": true
+      },
+      {
+        "name": "selection_ratios",
+        "passed": true
+      },
+      {
+        "name": "selection_shards",
+        "passed": true
+      },
+      {
+        "name": "fast_genotypes",
+        "passed": true
+      },
+      {
+        "name": "indexed_recode",
+        "passed": true
+      },
+      {
+        "name": "bcf_site_blocks",
+        "passed": true
+      },
+      {
+        "name": "indexed_shard_queue",
+        "passed": true
+      },
+      {
+        "name": "thread_budget",
+        "passed": true
+      },
+      {
+        "name": "reliability_regression",
+        "passed": true
+      }
+    ],
+    "sanitize": [
+      {
+        "name": "resource_budget",
+        "passed": true
+      },
+      {
+        "name": "cpu_layout",
+        "passed": true
+      },
+      {
+        "name": "bgzf_planner",
+        "passed": true
+      },
+      {
+        "name": "bgzf_ranges",
+        "passed": true
+      },
+      {
+        "name": "numa_batch",
+        "passed": true
+      },
+      {
+        "name": "install_shared",
+        "passed": true
+      },
+      {
+        "name": "v1_release",
+        "passed": true
+      },
+      {
+        "name": "reader_gate",
+        "passed": true
+      },
+      {
+        "name": "auto_cpu",
+        "passed": true
+      },
+      {
+        "name": "plain_shard_queue",
+        "passed": true
+      },
+      {
+        "name": "ld_popcount",
+        "passed": true
+      },
+      {
+        "name": "ld_input",
+        "passed": true
+      },
+      {
+        "name": "recode_mask_spans",
+        "passed": true
+      },
+      {
+        "name": "thread_start_failure",
+        "passed": true
+      },
+      {
+        "name": "help_output",
+        "passed": true
+      },
+      {
+        "name": "run_logging",
+        "passed": true
+      },
+      {
+        "name": "indexed_contig_end",
+        "passed": true
+      },
+      {
+        "name": "bcf_stream_recode",
+        "passed": true
+      },
+      {
+        "name": "ld_compressed",
+        "passed": true
+      },
+      {
+        "name": "ld_dynamic_shards",
+        "passed": true
+      },
+      {
+        "name": "sparse_positions",
+        "passed": true
+      },
+      {
+        "name": "recode_header",
+        "passed": true
+      },
+      {
+        "name": "indexed_samples",
+        "passed": true
+      },
+      {
+        "name": "selection_ratios",
+        "passed": true
+      },
+      {
+        "name": "selection_shards",
+        "passed": true
+      },
+      {
+        "name": "fast_genotypes",
+        "passed": true
+      },
+      {
+        "name": "indexed_recode",
+        "passed": true
+      },
+      {
+        "name": "bcf_site_blocks",
+        "passed": true
+      },
+      {
+        "name": "indexed_shard_queue",
+        "passed": true
+      },
+      {
+        "name": "reliability_regression",
+        "passed": true
+      }
+    ]
+  },
+  "package": {
+    "binary": "a1fad96bb170cdefcc8f06bdecb6f623ddfc499ba7f467ede339b50cb8a10e8a",
+    "helper": "b3c540dc25a29f7c5e8ee4eb0cf95a676ede7dbbf96a97b74560130a9471bfbf",
+    "launcher": "ee206a2040a1a4531b7aed386da992056fb9adbc982324c227b69b2a9fa35dca"
+  },
+  "patch": "8ee354cc9965d8ee55f3aafb210088df2d79c072fbb968674f1ad94af8e77a98",
+  "previous": {
+    "binary": "a90a394a78bc7aa3f3a9eaf97682aa4b2af829c23c4262b74ea116d7be1d7cb0",
+    "helper": "b3c540dc25a29f7c5e8ee4eb0cf95a676ede7dbbf96a97b74560130a9471bfbf",
+    "launcher": "ee206a2040a1a4531b7aed386da992056fb9adbc982324c227b69b2a9fa35dca"
+  },
+  "previous_source": "372ba3071cec7d87268035d16b0997838247c8e0c59ce53eeba1e1f3e065d06f",
+  "shellcheck": "PASS",
+  "sweeps": [
+    "bcf-budget",
+    "counts-full",
+    "counts-high-full",
+    "counts-medium",
+    "counts-small",
+    "recode-full",
+    "recode-medium",
+    "verify-bcf",
+    "verify-indexed",
+    "verify-small"
+  ],
+  "tools": {
+    "native": "GCC 15, Release",
+    "package": "manylinux2014 GCC 11, Release"
+  },
+  "version": "1.0.2-dev"
+}

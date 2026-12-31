@@ -1,0 +1,17 @@
+size	scenario	task	build	requested	effective	runs	median_s	min_s	max_s	mad_pct	sites_per_s	backend	readers	compute	shards	plans	best_manual	vs_best_pct	best_lower	vs_lower_pct	check
+full	bcf	counts	dev	auto	96	31	1.507913	1.485932	1.618182	1.234	7447639	indexed-regions	95	fused	5497	1	96	-0.198	96	-0.198	ok
+full	bcf	counts	dev	96	96	31	1.510899	1.481090	1.613958	1.972	7432920	indexed-regions	95	fused	5497	1	96	0.000	-	-	ok
+full	bcf	counts	dev	128	128	31	1.585689	1.479600	1.620274	2.181	7082342	indexed-regions	95	fused	5497	1	96	4.950	96	4.950	ok
+full	bcf	counts	dev	192	192	31	1.591542	1.481094	1.617070	0.492	7056296	indexed-regions	95	fused	5497	1	96	5.337	96	5.337	ok
+full	indexed	counts	dev	auto	192	31	1.388699	1.170997	1.441195	3.094	8086988	fast-counts-indexed-bgzf	192	fused	24309	1	192	15.128	192	15.128	review
+full	indexed	counts	dev	96	96	31	1.550146	1.435963	1.590692	1.782	7244732	fast-counts-indexed-bgzf	96	fused	24309	1	192	28.512	-	-	ok
+full	indexed	counts	dev	128	128	31	1.557185	1.440188	1.607676	0.856	7211983	fast-counts-indexed-bgzf	96	fused	24309	1	192	29.096	96	0.454	ok
+full	indexed	counts	dev	192	192	31	1.206222	1.165150	1.446830	2.820	9310386	fast-counts-indexed-bgzf	192	fused	24309	1	192	0.000	96	-22.187	ok
+full	plain	counts	dev	auto	96	31	1.488977	1.477142	1.566917	0.403	7542354	fast-counts-plain	64	fused	7360	1	96	0.110	96	0.110	ok
+full	plain	counts	dev	96	96	31	1.487346	1.477138	1.575327	0.405	7550625	fast-counts-plain	64	fused	7360	1	96	0.000	-	-	ok
+full	plain	counts	dev	128	128	31	1.489401	1.477339	1.603525	0.349	7540207	fast-counts-plain	64	fused	7360	1	96	0.138	96	0.138	ok
+full	plain	counts	dev	192	192	31	1.488841	1.474909	1.561694	0.447	7543043	fast-counts-plain	64	fused	7360	1	96	0.101	96	0.101	ok
+full	unindexed	counts	dev	auto	192	31	1.230005	1.185358	1.442258	2.199	9130363	fast-counts-bgzf-blocks	192	fused	17109	1	192	0.146	192	0.146	ok
+full	unindexed	counts	dev	96	96	31	1.473572	1.447245	1.604607	1.028	7621203	fast-counts-bgzf-blocks	96	fused	17109	1	192	19.977	-	-	ok
+full	unindexed	counts	dev	128	128	31	1.457206	1.438158	1.503644	0.545	7706798	fast-counts-bgzf-blocks	96	fused	17109	1	192	18.645	96	-1.111	ok
+full	unindexed	counts	dev	192	192	31	1.228208	1.187841	1.487251	1.943	9143722	fast-counts-bgzf-blocks	192	fused	17109	1	192	0.000	128	-15.715	ok

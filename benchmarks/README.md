@@ -1,5 +1,73 @@
 # Server development performance
 
+## CPU budgets and throughput in 1.0.2-dev
+
+[Study design and results](results/threads-20261229/README.zh-CN.md) ·
+[Offline report](results/threads-20261229/report.html) ·
+[BGZF startup and final validation](results/count-startup-20261231/README.zh-CN.md) ·
+[Input policy](../docs/architecture/adaptive-input-backends.md#full-bgzf-vcf-scans)
+
+The main grid measures binary `a90a394a`. The subsequent reader startup
+change has a separate grid and a balanced four-command comparison in
+`check-count-startup.py`. It compares default and explicit 192-CPU counts
+on the same large BGZF VCF with and without its index. The two local
+verifiers support `--check-source` and reconstruct the earlier revision
+in a temporary directory without modifying the checkout.
+
+The two 157-sample inputs are reserved for correctness checks.
+`check-cultivar-counts.py` runs one full count per input, compares the output
+with the saved VCFtools 0.1.17 file and records only validation evidence.
+These runs have no warm-up, timing sweep or throughput ranking.
+
+The thread study uses the same 412 samples, portable runtime and seven-filter
+workload as the v1.0.1 qualification. It separates output validation from
+wall time. Default and manual 96-CPU commands run consecutively, alternating
+their order. The other budgets are shuffled within each repetition.
+For scans that automatically use SMT, the matching manual plan is 192.
+Read the actual reader counts, shards, masks and repeats alongside the
+medians. A CPU limit does not prescribe a worker count for every stage.
+
+- [run-thread-stability.py](run-thread-stability.py) verifies the input and
+  reference hashes, runs the sweeps and recomputes each summary offline.
+- [check-bcf-placement.py](check-bcf-placement.py) observes every live thread
+  during BCF conversion with full, sparse and single-node CPU allocations.
+  It compares decompressed bytes with the locked BCF reference and checks
+  that CPU placement leaves compressed bytes unchanged.
+- [check-compression-spread.py](check-compression-spread.py) checks the live
+  CPU masks of text readers and BGZF output workers. A separate paired
+  measurement compares inherited affinity with automatic distribution across
+  the reserved cores on both sockets. [Rebuild the control](results/threads-20261229/method.zh-CN.md#compression-spread)
+  from an isolated copy of the development tree.
+- [check-text-placement.py](check-text-placement.py) compares plain VCF and
+  both BGZF inputs at 49, 50, 56, 59, 60 and 62 CPUs. It measures the
+  unrestricted scheduler alongside two equally sized CPU sets, one with
+  room for all 32 readers on one node.
+- [check-short-counts.py](check-short-counts.py) checks startup cost and
+  allocation for plain VCF prefixes of 1,000 to 150,000 records. It compares
+  every output against the corresponding rows of the locked counts file.
+- [check-count-locality.py](check-count-locality.py) samples the page cache
+  before and after scanning identical VCF copies written from either socket
+  or both. It records the selected CPU mask, scan order and count digest.
+- [check-count-pairs.py](check-count-pairs.py) rechecks short and cached
+  count comparisons outside the 5% band. It keeps both CPU budgets fixed,
+  alternates the order and records a separate default versus 96 control.
+- [check-count-windows.py](check-count-windows.py) alternates the default
+  read policy and a forced mapping for whole-file counts at 8, 16, 96 and
+  default threads. It checks the same per-reader CPU targets, shard
+  counts and output bytes. It reports median, P90 and maximum duration
+  separately for fixed mapped ranges and dynamically claimed read windows.
+- [check-thread-sharing.py](check-thread-sharing.py) exercises simultaneous
+  default jobs and a default job next to a manual 96-CPU recode. Use
+  `--unindexed-only` to check for late arrivals during BGZF range planning.
+- [check-thread-repeatability.py](check-thread-repeatability.py) compares
+  back-to-back identical requests with auto/manual pairs at the same CPU
+  budget. Each block includes both orders and both identical controls.
+  Repeat the full study in a fresh output directory for an independent
+  check. The report plots individual timings for the workload with the
+  largest absolute initial difference between the two medians.
+- [plot-thread-stability.py](plot-thread-stability.py) rechecks every sweep
+  and renders a self-contained HTML file with raw paired timings.
+
 ## v1.0.1 qualification
 
 - [Results](results/v101-20261227/README.zh-CN.md) · [Offline verification](results/v101-20261227/verify.py) · [Full timing grid](results/v101-20261227/qualification/summary.tsv)

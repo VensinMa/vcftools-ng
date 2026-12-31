@@ -3,6 +3,18 @@
 This document covers v1.0.1 and preserves earlier compatibility records. VCFtools 0.1.17
 source and output files are the compatibility oracle.
 
+For 1.0.2-dev, the [reader policy](architecture/adaptive-input-backends.md#reader-budgets-and-placement)
+also applies to manual budgets. Eligible full BGZF VCF scans can run in
+parallel without creating an index. For automatic text input and a single
+BGZF VCF output, a wide pool can distribute compression across both NUMA
+nodes within the allocated physical cores. Both default and explicit CPU
+budgets use this policy. A single large plain VCF `--counts` job on
+non-rotational storage can also spread readers across L3 caches and
+claim the next aligned shard as each reader finishes. On the dual 48-core
+server this scan uses up to 64 readers even with a higher CPU budget.
+The command-line
+syntax is unchanged.
+
 For text VCF input, v1.0.1 preserves `##FILTER` declaration order in plain
 and compressed VCF recodes. Selecting samples with `--keep` or `--remove`
 retains their input order on `#CHROM`. Header line endings are LF.
@@ -73,7 +85,7 @@ sample selection.
 
 ## vcftools-ng-only extensions
 
-These options are additions, not Original-compatible parameter names:
+These options extend the Original command line. The table describes v1.0.1.
 
 | Extension | Purpose and validation |
 |---|---|
@@ -119,9 +131,13 @@ rejects the unsafe combination instead of presenting it as compatible.
 - Original's BCF-to-VCF path rewrites structured header records incorrectly
   when quoted values contain commas or equals signs. It also has unusual
   missing-GT (`-1/-1`) and Character/String FORMAT last-byte/NUL behavior.
-  vcftools-ng intentionally reproduces those emitted bytes in exact
-  BCF-to-VCF mode. This is compatibility with the oracle, not a claim that
-  the resulting header/text is standards-correct.
+  vcftools-ng preserves these bytes for fields such as `RNC` in exact
+  BCF-to-VCF mode. This can leave NUL bytes in text. The full genotype
+  filter string (`FORMAT/FT`) is retained. INFO flags are emitted as bare
+  keys. In a [supplemental BCF check](../benchmarks/results/threads-20261229/bcf-check.zh-CN.md),
+  VCFtools 0.1.17 emitted only the last byte of each padded FT value and
+  added `=1` to the two synthetic flags. Those cases are outside the
+  byte-identical coverage of the unmodified real-data fixtures.
 - Original corrupts genotypes for BCF input combined with genotype masking
   and `--recode-bcf`. vcftools-ng rejects this combination. Exact raw
   `--recode-bcf` therefore currently requires BCF input, no sample subsetting,

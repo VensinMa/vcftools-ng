@@ -1,0 +1,14 @@
+size	scenario	task	build	repeat	first	auto_effective	auto_s	t96_s	vs96_pct	same_plan	matching_s
+medium	plain	counts	dev	1	auto	96	0.308228	0.309895	-0.538	1	0.309895
+medium	plain	counts	dev	2	96	96	0.308440	0.310180	-0.561	1	0.310180
+medium	plain	counts	dev	3	auto	96	0.312495	0.314731	-0.710	1	0.314731
+medium	plain	counts	dev	4	96	96	0.310615	0.311137	-0.168	1	0.311137
+medium	plain	counts	dev	5	auto	96	0.306759	0.305903	0.280	1	0.305903
+medium	plain	counts	dev	6	96	96	0.308852	0.310372	-0.490	1	0.310372
+medium	plain	counts	dev	7	auto	96	0.314611	0.315130	-0.165	1	0.315130
+medium	plain	counts	dev	8	96	96	0.317813	0.312727	1.626	1	0.312727
+medium	plain	counts	dev	9	auto	96	0.304522	0.311891	-2.363	1	0.311891
+medium	plain	counts	dev	10	96	96	0.309868	0.316190	-1.999	1	0.316190
+medium	plain	counts	dev	11	auto	96	0.309340	0.310105	-0.247	1	0.310105
+medium	plain	counts	dev	12	96	96	0.313850	0.310233	1.166	1	0.310233
+medium	plain	counts	dev	13	auto	96	0.309554	0.306421	1.022	1	0.306421

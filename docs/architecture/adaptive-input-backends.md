@@ -7,8 +7,8 @@ in v0.11.3 for Plain VCF and indexed BGZF VCF; the same direct text kernel
 extended to the seven-filter VCF-recode workload in v0.13.0. v0.14.1 shares
 the strict stream-resource planner, failure propagation,
 cancellation, reusable worker scratch, and parsed-record layout across the
-eligible text paths. Ordered BGZF blocks remain a profile-gated future input
-milestone rather than a release requirement.
+eligible text paths. The v1.0.2 development build adds ordered BGZF block
+ranges for eligible full scans and aligns automatic and explicit CPU budgets.
 
 Reference reviewed: `VensinMa/vcf2phylip` commit
 `3a1d3ab24af2334bfa6bb61d5c3faaf45d5c4625`.
@@ -22,9 +22,9 @@ backend that exposes the greatest safe parallelism:
 | Input | Preferred backend | Parallel unit | Expected scaling |
 |---|---|---|---|
 | Plain VCF | aligned byte ranges | complete-line byte span | storage and parse limited |
-| BGZF VCF + TBI/CSI | indexed regions | ordered coordinate span | decompression and parse parallel |
+| BGZF VCF + TBI/CSI | validated index | coordinate span or physical block range | parallel decompression and parsing |
 | BCF full scan | ordered stream by default | bounded record batch | sequential BCF decode is usually fastest for full recode |
-| Local BGZF VCF without index | adaptive stream or atomic CSI build | bounded batch or ordered coordinate span | depends on thread count and whether index cost is amortized |
+| Local BGZF VCF without index | fused full scan by block, stream, or CSI build | BGZF range, batch, or coordinate span | depends on output and query |
 | Selective BGZF VCF/BCF query | reuse or build a validated index | ordered coordinate span | avoids decoding unrelated regions |
 | Ordinary gzip VCF | streaming fallback | bounded record batch | decompressor limited |
 
@@ -138,10 +138,10 @@ Exact mode must preserve:
 5. original site order for floating-point accumulations whose printed bytes
    depend on addition order.
 
-If an index is absent, v0.11.1 first attempts atomic automatic CSI
-construction for a local BGZF VCF/BCF. If indexing is disabled or fails, or
-an existing index is stale or inconsistent with the header, automatic mode
-falls back without changing output semantics.
+Full scans that can read local BGZF VCF blocks directly need no new index.
+Other eligible queries retain the atomic CSI construction introduced in
+v0.11.1. Automatic mode preserves existing unusable sidecars and falls back
+without changing output semantics.
 
 ## Backend designs
 
@@ -180,25 +180,26 @@ file order. Otherwise the ordered BGZF backend is used.
 
 ### Adaptive CSI/TBI policy
 
-Index construction and index use are speed decisions rather than unconditional
-input preparation. The default `auto` policy classifies format, selection,
-workload, and effective thread count before inspecting or building a sidecar:
+The current development build chooses an access method from the input
+format, requested selection, outputs, available CPUs, and sidecar status.
 
 | Input/workload | Default decision |
 |---|---|
-| Plain VCF | aligned ranges; never build CSI/TBI |
+| Plain VCF | aligned ranges without CSI/TBI |
 | BGZF VCF full-file recode, 1 thread | ordered stream |
-| BGZF VCF full-file recode, 2+ threads | reuse TBI/CSI or build CSI |
+| BGZF VCF full-file recode, 2+ threads, fused text | reuse a validated TBI/CSI or split a local file at BGZF blocks |
+| BGZF VCF full-file recode, 2+ threads, general pipeline | reuse or build an index when parallel input is safe |
 | BCF full-file recode | ordered stream, even if CSI exists |
 | BGZF VCF/BCF selective `--chr`/coordinate query | reuse or build an index |
-| compact full-scan statistics, 1–3 threads | stream |
-| compact full-scan statistics, 4+ threads | reuse a valid index, but do not build a one-use index |
+| full-scan BGZF VCF statistics, fused text | stream at one thread, reuse a valid index or split a local file at blocks from two threads |
+| compact full-scan statistics, general pipeline | stream at 1–3 threads, reuse a valid index from four threads when available |
 
-When construction is selected, bcftools receives the effective vcftools-ng
-thread count, whether explicitly requested or discovered from the scheduler,
-CPU affinity, or hardware concurrency. The index is written to a
-process-unique temporary sidecar and atomically published without replacing
-an existing `INPUT.csi`.
+When building CSI, the planner accounts for the waiting caller, active
+output workers, and the bcftools main and queue coordinator threads.
+The serial tabix parser benefits from at most three inflate workers on the
+test server. VCF indexing caps its background pool there. BCF retains its
+original allocation. A process-unique temporary sidecar is atomically
+published without replacing an existing `INPUT.csi`.
 
 An advisory input-file lock serializes vcftools-ng builders. Adaptive mode
 falls back to the stream if bcftools or the target directory is unavailable;
@@ -218,30 +219,300 @@ adaptive mode falls back and never overwrites them. If the selected fast path
 is streaming, unrelated sidecars are left untouched and are not part of the
 critical path.
 
-### BGZF without an index
+### Full BGZF VCF scans
 
-Merely increasing `hts_set_threads` is insufficient because `bcf_read`
-continues to parse records serially. The scalable path has three ordered
-stages:
+The fused reader for full-file recoding (plain or compressed output) and
+site statistics can split a regular BGZF file without creating an index.
+The first cut uses the virtual offset immediately after `#CHROM`. From
+there each block header's `BSIZE + 1` gives the next compressed offset.
+On a cold file, the planner reads sequentially with a 1 MiB buffer. On a
+locally owned file resident in the page cache, it uses a read-only mapping.
+For at least 64 MiB it checks up to 48 spans concurrently within the job
+budget. The planner targets 8 MiB per span, up to 1,024 spans. It distributes
+the remaining whole MiB across the first spans so no one worker inherits
+the accumulated rounding error. Only the final span can end at a partial
+MiB. This planning pool exits before record readers start. Each tentative
+start must be reached exactly from the preceding span. A mismatch retries
+the full chain from the known first offset. If the chain cannot be
+established, HTSlib streams the file and reports input errors as usual.
 
-1. scan BGZF headers and issue independent compressed block reads;
-2. decompress blocks in parallel and publish them by block ordinal;
-3. stitch record boundaries, then send complete VCF lines or framed BCF
-   records to parse workers.
+Each cut after the first points to a block start. The preceding shard owns
+a line that starts exactly at the cut or crosses it. The next reader drops
+the first line or partial line, then consumes through its own end cut.
+HTSlib checks the payloads. The existing ordered output queue and transaction
+handle publishing and rollback. A shard normally covers 128 blocks.
+Large layouts coalesce shards to stay within 65,536 completion slots.
+Extra-long lines can span several cuts.
 
-VCF lines and BCF records can cross BGZF block boundaries, so block
-decompression and record ownership must be separate steps. This backend is
-the no-index fallback for genuine BGZF. Ordinary gzip cannot use it because
-its Deflate stream has no independent BGZF block boundaries.
+For full-file `--counts` with a validated TBI/CSI on at least 64 MiB of
+BGZF text, the planner can obtain the physical cuts directly from index
+chunks. It probes at most 65,536 intervals and skips cuts less than 512 KiB
+apart. A gap over 8 MiB, unknown contig lengths, or too many probes sends
+the job back to coordinate windows. The index supplies scheduling hints.
+The scan still starts after the header and ends at physical EOF. Selective
+queries keep their coordinate predicates and never take this shortcut.
 
-The current ordered HTSlib fallback still has one record feeder. Once that
-feeder is saturated, waking more parse workers reduces throughput. v0.14.1
-therefore caps fused compressed-stream compute workers at
-four for GT-only/recode work and six when DP, GQ, FT, frequency, or mean-depth
-logic is active. The cap is intersected with the strict total-thread plan, so
-requests of 1-8 threads are unchanged. On the locked 230k no-index BGZF, this
-reduced 16/32-thread W01 wall time by 7.83%/7.16% and W02 by 6.98%/5.48%.
-Indexed-region and Plain backends do not use this ceiling.
+The ordered compressed stream remains available for unsupported workloads,
+small budgets, ordinary gzip and protected sidecars. Its serial feeder
+limits compute to four workers for GT-only or simple recode tasks and six
+for DP, GQ, FT, frequency, or mean-depth work, within the job's CPU budget.
+
+### Reader budgets and placement
+
+On Linux, both automatic and manual jobs register before inspecting a regular input.
+Format, storage and topology probes overlap the startup window. For a single
+index the job can also validate the sidecar during registration. It reuses
+the successful check only for the same data and index paths, with unchanged
+device, inode, size and change time, while the other sidecar is absent.
+Any change, missing or invalid index, or pair of indexes follows the
+normal inspection path. Index creation always performs its own locked checks.
+
+Registration normally allows 3 ms for a lone job, including inspection.
+For plain VCF counts eligible for automatic mapping the window is 2 ms.
+A short plain VCF count job can skip the remaining wait if no other job
+is visible and its reader limit fits on half the physical cores. Later
+mapped default count jobs divide the remaining physical
+cores among those still awaiting placement. The coordinator considers
+both siblings when checking each core.
+
+For an automatic full-sample count scan on unindexed BGZF VCF, a lone job
+can use a 1 ms initial window. This applies to inputs of at least 64 MiB,
+under 8 MiB per CPU of the initial budget, starting at 16 CPUs. It uses
+the time spent locating block boundaries to discover late arrivals.
+Before launching the readers it checks the group again, and can release
+unused CPUs from its original mask. The log then shows the reduced
+`Count reader allocation`. Jobs in this class only reserve their share
+if they encounter an active group. They skip the extra headroom for
+longer scans. This does not change the memory policy.
+
+With peers already visible the coordinator allows up to 8 ms of quiet
+time for a burst, bounded by an 18 ms deadline.
+Manual CPU limits skip the wait. For concurrent jobs the log reports
+`Physical cores shared at placement` using the reservations visible to
+the allocator. Two jobs can use the same initial CPU list at different times.
+
+An explicit CPU limit and the same automatically available budget use the
+same reader and shard sizing rules in a single job. Whole-file fused text
+recoding to plain VCF stops at 32 readers. The ordered writer saturates
+before higher reader counts help on the server. Placement on a single
+NUMA node is optional. The reader ceiling still applies when placement
+is unavailable. A permanently narrowed manual job releases its spare CPU
+reservation to concurrent jobs.
+
+An even split of a 56-CPU job over two nodes leaves only 28 cores on
+either node. The reader stage can shrink its affinity but cannot acquire
+cores outside the startup set. When a lone job will recode a whole plain
+or BGZF VCF to plain VCF, placement leaves room for 32 readers on one node if
+possible. On this host, budgets of 49 through 62 therefore start with
+32 cores on the first node and the remainder on the second. An inherited
+mask with fewer than 32 cores on every node keeps the usual split. This
+does not change the CPU budget or memory policy.
+
+Plain VCF sharding checks the byte just before each nominal cut. Each
+probe ends where the next one begins. When a long row crosses several
+cuts, the earlier cuts inherit the next line start in a single reverse
+pass. Starting at 512 cuts, up to 16 workers can share one file descriptor
+for these position-independent reads. Known rotational devices use one
+worker. This pool finishes before the record readers start.
+
+For whole-file plain VCF counts on mapped inputs below 256 MiB, the limit
+is one reader per 2 MiB, rounded up and clamped to 8–48 before applying
+the CPU budget and the number of nonempty shards. A short manual count
+reserves the smaller reader budget at placement. Its log still reports
+the requested ceiling after external limits as `Effective threads`.
+Compare `CPU allocation` and `Input threads` for the actual plan. Larger single-job scans
+can use one hardware thread per physical core. Default counts check for
+late arrivals once more after aligning the cuts, before assigning each
+reader its round-robin sequence. The stride remains fixed from then on.
+Whole-file counts balance the number of shards per reader with targets of 4 MiB
+below 256 MiB, 8 MiB below 1 GiB and 16 MiB on large, wide jobs.
+
+On Linux a lone whole-file count can also use cache locality. On
+non-rotational storage the default CPU policy samples 16 evenly spaced
+pages of an owned regular VCF from 32 MiB through 8 GiB. Each page must
+pass a residency check before the kernel is queried for its current NUMA
+node. A failed query, sparse cache or unavailable topology keeps the
+ordinary placement. These queries do not set memory policy or move pages.
+
+If 13 or more pages share a node, a host with two equally sized nodes
+of at least 32 visible physical cores each can keep the readers on
+that node. With exactly one transition between nodes, 11 pages suffice.
+The log records `Count cache node`. With one transition and at least six
+samples on each side, a mapped scan with 32 or more readers can instead
+process four bands of shards concurrently. This requires more than one and at most four
+shards per reader on average. The log records `Count shard bands`.
+These scans keep at most four results per reader, indexed by the
+original shard number. The consumer always writes in source order.
+Longer queues and more finely mixed pages keep the usual round-robin
+assignment. All rules respect the inherited CPU set and `--threads`.
+
+For mapped counts using at least 32 physical cores across two nodes,
+the first eight readers check which CPUs they actually started on.
+If all eight start on the same node, later readers can move themselves
+to otherwise unused slots in the other part of the reservation. The
+target distribution follows the number of cores assigned to each
+node. The log records successful adjustments as `Count readers redirected`
+and failed requests separately. No change is made to a peer or to the
+process-wide CPU budget.
+
+For eligible whole-file counts on plain VCF above 8 GiB, a lone Linux
+job on non-rotational storage can spread readers across NUMA nodes and
+L3 caches. It selects physical cores from distinct caches in each node
+before reusing a cache. This requires a valid cache topology with
+multiple caches in at least one node and a successful CPU reservation.
+On two equally sized nodes with more than 64 physical cores in total,
+this scan stops adding readers at the larger of 64 and two thirds of
+the physical core count, rounded up. On the dual 48-core test server
+that means 32 readers per node. The program narrows the reservation
+before planning shards only if it still owns its initial mask and no
+peer has arrived. The requested CPU budget stays unchanged.
+When the number of readers matches the reservation, each reader targets
+one core within its inherited CPU set. The log shows `Count reader CPU
+targets` and reports skipped affinity requests. Neither the parent mask
+nor the memory policy is expanded by the readers.
+
+This placement uses bounded reads. Without it, counts above 8 GiB
+through 32 GiB with at least eight readers can reuse a Linux mapping
+when the current user owns the file. All 32 sampled spans of 256 pages
+must be resident.
+After a reader finishes its counts it can release full pages inside its
+own range with MADV_DONTNEED. Adjacent readers keep shared edge pages.
+This does not evict the file from the shared page cache.
+
+A failed cache check or an input larger than 32 GiB selects bounded
+`pread` for whole-file counts. On the test server, a resident mapping
+still varied widely from run to run on a 114 GiB VCF. Each reader
+reuses a buffer within a record-aligned shard, retaining partial
+lines across reads and growing the window for an oversized record.
+Only the end of an aligned range can finish a row without a newline.
+For inputs up to 32 GiB with at least eight readers, each window
+starts at 256 KiB to limit the working set per core. Other count scans
+start at 1 MiB. The window never needs to exceed the shard size.
+For buffered full counts with more shards than readers, each free reader
+claims the next shard. Results enter an ordered queue with space for
+three times the reader count. Committing a result wakes the reader
+holding the next eligible shard. Recoding keeps fixed ownership and one
+turn for output buffer reuse.
+The separate cache probe for small sample subsets remains available.
+
+For BGZF input and plain VCF output, a committed shard can supply its
+formatting buffer to another reader. Reuse only starts when there are more
+than two shards per worker. The spare list holds at most one buffer per
+worker and rejects capacities over 16 MiB. The compressed output path
+retains separate ownership of its text until compression completes.
+
+For whole-file plain VCF recoding at eight or more threads,
+inputs of at least 256 MiB use private read buffers to reduce variation in
+page faults. Sample and position filters retain their existing access rules.
+When writing only BGZF from parallel plain or BGZF readers, the writer
+grows its pool on demand above four CPUs. At budgets of 34 or more CPUs
+the pool can use up to N − 2 compressors, capped at 94. The two remaining
+slots accommodate the producer and the ordered writer.
+CPU placement precedes writer creation. In automatic backend mode on
+Linux, the reader pool retains its entire physical CPU mask. When this
+allocation spans both nodes of a two-node topology and the compression
+budget is at least 40, the job can assign a distinct physical core to
+each compressor and to the optional writer. A short burst may finish
+before the scheduler moves threads away from the producer's node. To
+spread even the first few workers, the next target comes from the node
+with the smaller fraction of its allocated cores already assigned.
+The log reports the planned capacity under `BGZF text output CPU targets`.
+Each worker checks its inherited mask before applying its target.
+Incomplete topology data, a changed affinity or failed placement leave the
+inherited affinity in effect. Memory policy is unchanged.
+
+For BGZF input and one BGZF sink, a wide job leaves room for compression
+at startup, keeping at least 32 readers. The ordered consumer measures
+uncompressed output every eight shards. At a full wave of 64 KiB blocks
+some readers can pause before acquiring another shard. Below half a wave
+all readers can resume. A paused worker never owns the next uncommitted
+ordinal. Shutdown and errors wake all waiters.
+
+The BGZF writer reuses input and compressed buffers in a bounded ring.
+An adaptive pool with a limit of at least 32 compressors groups up to four
+independent blocks in a job to reduce wakeups. Each block still gets its
+own deflate reset, CRC and size field. Queue pressure controls initial
+growth. Once demand has justified eight workers, every 64 blocks submitted
+can support another worker even if the queue happens to be empty at the
+next submission. The configured ceiling still applies.
+
+For wide compressed VCF output from fused text input, complete jobs can
+read an immutable shard string directly. A slot holds a reference until
+compression finishes. The producer copies only the partial jobs at shard
+boundaries through the usual accumulator. Short shards and strings with
+more than four times their useful size reserved use the copy path. The
+reader gate measures the output size before handing off the string.
+
+Only one producer publishes jobs and recycles slots. Worker completion
+records the compressed length and number of blocks. On adaptive output pools
+with a budget of at least 40, a dedicated writer starts when a full ring needs
+space. For shorter outputs and smaller pools the caller writes the blocks.
+A slot can be reused only after the ordered write succeeds. The last empty
+BGZF block follows the same rule, including when no rows pass the filters.
+Write failures wake blocked producers and compressors and abort publication.
+
+For automatic full-file BCF conversion to BGZF VCF alone, the input and
+filter pipeline retains at least one quarter of the CPU budget. The other
+slots go to the output stage, up to 72 workers including its writer.
+Above four CPUs workers start on demand. Mixed outputs continue to use
+the shared generic output planner.
+
+- At intermediate widths, keep at least 18 output slots once the allocation
+  reaches 24 CPUs. Additional pipeline capacity covers the reader, committer
+  and HTSlib coordinator, plus one fifth of the budget rounded up for
+  decompression and filtering. A 26-CPU job still reads synchronously on the
+  reader thread. At 27 CPUs the pipeline can use two decompressors while
+  retaining four compute workers. This avoids routing all input through a
+  single queued decompressor while the output pool is busy. Uncompressed VCF
+  output keeps its earlier single-inflater transition at eight CPUs.
+- At 2–12 CPUs the calling thread alternates input and computation with
+  output. The ring holds about 128 uncompressed blocks, allowing background
+  compression during the next batch. When the next block is still pending,
+  the caller may claim one unclaimed job under the same mutex as the
+  workers, then deflate it outside the lock. This uses no additional thread.
+  Output order, error propagation and transactional publication are unchanged.
+- Stream decoding and formatting use at most 24 CPU slots. On Linux, when
+  a multi-node physical allocation provides at least 12 pipeline slots
+  and 32 output slots, the pipeline can occupy one NUMA node. Its HTSlib
+  threads inherit that mask. Each BGZF worker takes one distinct physical
+  core from the remaining reservation using its creation order. A separate
+  writer uses the slot after the full compressor budget, even if the pool
+  is still growing. On the dual 48-core host the
+  first cross-node allocation of 49 CPUs splits into 13 and 36. A 96-core
+  allocation splits into 24 and 72. The whole allocation stays reserved for the
+  job. This changes no NUMA memory policy. A missing topology, an altered
+  mask or an incomplete physical allocation leaves the ordinary placement
+  in effect. A worker that cannot change its affinity retains its inherited
+  CPUs and is counted in the log.
+- With a wide output pool the committer sends each retained row directly
+  to the BGZF accumulator, avoiding a second copy of the formatted text.
+
+For indexed BCF statistics with at least three independent output files,
+the planner may reserve up to two of the reader CPUs above 64 for ordered
+writing. Each writer receives two files and a bounded FIFO of eight text
+blocks. The caller handles the remaining files. Only nonempty output starts
+a writer. The queue holds formatted strings and readers can immediately
+reuse their record and decode buffers. Each stream has one owner. The
+caller joins all writers and checks for errors before publishing any file.
+
+Large plain VCF counts using explicit reads, BGZF counts and independent
+BCF statistics can still use more readers. On a wide Linux host an isolated
+scan normally avoids partial SMT, including independent statistics on
+selected chromosomes. A large BGZF count on fast storage can
+use full SMT pairs when all visible CPUs are available. The initial CPU
+allowance, actual stage concurrency and planned shards are logged separately.
+Default jobs can share CPUs with peers. Manual jobs retain their requested
+ceiling within inherited affinity, scheduler and cgroup limits.
+
+Large local BGZF counts have a short startup phase on Linux. When a job
+starts alone, uses all 64–192 visible logical CPUs in complete SMT pairs
+and has at least four block ranges per reader, each reader initially uses
+a separate logical CPU. It opens its decoder and processes up to three
+ranges there. Before claiming a fourth range it returns to the job's CPU
+set. An updated reservation takes precedence, and a reader skips a change
+if the inherited mask or its own last placement no longer matches. This
+does not bind memory. Jobs already split by shared cache keep that policy.
+The log reports `BGZF count startup CPUs` and `Reader affinity skips`.
 
 ### Ordinary gzip
 
@@ -283,9 +554,14 @@ first one found:
 3. cgroup v1/v2 CPU quota;
 4. online logical CPUs.
 
-When `--threads` is omitted, the smallest applicable limit is capped at 128.
-An explicit value is not subject to that automatic 128 ceiling, but it is
-still reduced to the detected allocation limit.
+When `--threads` is omitted, the normal automatic ceiling is 128. An isolated
+Linux job can use all 64–192 visible logical CPUs for a large, fused BGZF
+`--counts` scan when startup coordination succeeds, all cores expose two
+threads and the scheduler grants the entire visible set. This requires a
+regular file on non-rotational storage with at least 64 MiB per logical CPU,
+all samples, no coordinate selection and no additional genotype, frequency
+or depth work. An index is optional. An explicit value can exceed 128 within
+the detected allocation limit.
 
 The planner shares that CPU capacity between input/decompression and
 parse/compute lanes, then applies file-descriptor and storage constraints.
@@ -357,8 +633,10 @@ throughput gain.
     restoring the v0.14.2 CPU oversubscription bug.
 12. Build one immutable capability/query plan for field requirements, fused
     eligibility, fallback reason, and logging.
-13. Profile before implementing ordered BGZF block framing, adaptive batches,
-    analysis lanes, LD cache blocking, SIMD, or further ordered-commit work.
+13. **Implemented in v1.0.2 development:** ordered BGZF block ranges for
+    fused scans, with shared reader sizing for equivalent CPU budgets.
+14. Profile adaptive batches, analysis lanes, LD cache blocking, SIMD, and
+    further ordered-commit work before implementation.
 
 For every scientific-output step, VCFtools 0.1.17 remains the oracle. Routine
 development starts with generated fixtures and the two real 23k fixtures.

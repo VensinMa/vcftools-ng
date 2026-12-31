@@ -1,0 +1,16 @@
+size	scenario	task	manual	pairs_per_group	same_gap_pct	mixed_gap_pct	same_over_5	mixed_over_5	auto_first_pct	manual_first_pct	paired_pct	auto_faster	auto_median_s	manual_median_s	vs_manual_pct
+full	plain	counts	96	24	0.686	0.860	1	3	0.638	-0.394	0.141	9	1.451141	1.448650	0.172
+full	indexed	counts	192	24	7.647	13.414	12	13	0.909	-0.193	0.050	12	1.202146	1.196385	0.482
+full	unindexed	counts	192	24	1.555	1.591	7	4	-1.025	2.257	0.324	12	1.202902	1.201666	0.103
+full	bcf	counts	96	24	2.287	4.941	9	12	-0.286	-0.279	-0.286	13	1.510320	1.507350	0.197
+small	plain	compressed	96	24	2.271	1.731	6	4	1.488	0.415	0.872	8	0.732207	0.726055	0.847
+small	indexed	compressed	96	24	1.916	1.010	1	2	-0.242	0.632	0.250	11	0.726190	0.727056	-0.119
+small	unindexed	compressed	96	24	1.677	1.881	1	1	0.253	0.674	0.529	10	0.680318	0.679360	0.141
+small	bcf	compressed	96	24	4.550	5.428	10	13	1.612	-1.428	-0.089	12	0.883503	0.884966	-0.165
+small	plain	recode	96	24	0.873	0.953	0	1	-0.024	0.452	0.108	12	0.702603	0.700424	0.311
+small	indexed	recode	96	24	0.602	0.809	0	0	-0.535	-0.032	-0.160	13	0.712564	0.708338	0.596
+small	unindexed	recode	96	24	0.778	0.694	0	0	0.034	0.234	0.112	11	0.675024	0.674905	0.018
+small	bcf	recode	96	24	1.871	2.823	3	3	0.220	2.405	0.861	9	0.809067	0.809607	-0.067
+small	indexed	counts	96	24	5.311	4.934	13	12	0.509	-2.668	-0.850	13	0.089348	0.088669	0.766
+small	unindexed	counts	96	24	6.410	6.006	18	15	2.116	5.319	3.828	6	0.072600	0.072193	0.563
+small	bcf	counts	96	24	3.401	3.318	7	7	0.458	0.591	0.470	9	0.075846	0.075509	0.446

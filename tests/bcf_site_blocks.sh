@@ -242,4 +242,44 @@ for mode in bad range output; do
     test ! -e "$prefix.ldepth"
     test ! -e "$prefix.frq"
 done
+# Enough independent windows for two file writers, without a large fixture.
+# Omit different fields to exercise the mapping of enabled streams to pairs.
+nofile=$(ulimit -n)
+if [[ $rotational == false && ($nofile == unlimited || $nofile -ge 256) ]]; then
+    awk 'BEGIN {
+        OFS="\t"
+        print "##fileformat=VCFv4.2"
+        for (i=1; i<=600; ++i) print "##contig=<ID=c" i ",length=100>"
+        print "##FORMAT=<ID=GT,Number=1,Type=String,Description=\"Genotype\">"
+        print "##FORMAT=<ID=DP,Number=1,Type=Integer,Description=\"Depth\">"
+        print "#CHROM","POS","ID","REF","ALT","QUAL","FILTER","INFO","FORMAT","s"
+        for (i=1; i<=600; ++i)
+            for (j=1; j<=20; ++j)
+                print "c" i,j,".","A","C",30,"PASS",".","GT:DP","0/1:" j
+    }' >"$work/many.vcf"
+    "$bcftools" view --no-version -Ob -o "$indexed/many.bcf" "$work/many.vcf"
+    "$bcftools" index --csi "$indexed/many.bcf"
+    for name in three four five filtered; do
+        case $name in
+            three) flags=(--missing-site --site-mean-depth --counts); expected=1 ;;
+            four) flags=(--freq2 --site-depth --site-mean-depth --missing-site); expected=1 ;;
+            five) flags=("${stats[@]}"); expected=2 ;;
+            filtered) flags=("${stats[@]}" --minQ 100); expected=2 ;;
+        esac
+        ref=$work/$name-ref
+        result=$work/$name-wide
+        "$ng" --bcf "$indexed/many.bcf" --threads 1 --input-backend stream \
+            "${flags[@]}" --out "$ref" 2>"$ref.stderr"
+        VCFTOOLS_NG_TEST_AVAILABLE_THREADS=96 timeout 30s "$ng" --threads 96 \
+            --bcf "$indexed/many.bcf" --input-backend indexed "${flags[@]}" \
+            --out "$result" 2>"$result.stderr"
+        grep -Fxq "Statistics writer budget: $expected" "$result.log"
+        for file in "$ref".*; do
+            suffix=${file#"$ref".}
+            if [[ $suffix != log && $suffix != stderr ]]; then
+                cmp "$file" "$result.$suffix"
+            fi
+        done
+    done
+fi
 test -z "$(find "$work" -name '*.vcftools-ng.tmp.*' -print -quit)"

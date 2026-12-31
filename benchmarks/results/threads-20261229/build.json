@@ -1,0 +1,324 @@
+{
+  "base": "b4c393b1786765a04753469552965cf8d3d273cf",
+  "extra_regressions": [
+    "adaptive_counts",
+    "adaptive_index_policy"
+  ],
+  "native": "89391a7754d4851d47325df5d21821c702a20a7bd87ae937b8c4f5dbb2d65916",
+  "native_tests": {
+    "dev": [
+      {
+        "name": "resource_budget",
+        "passed": true
+      },
+      {
+        "name": "cpu_layout",
+        "passed": true
+      },
+      {
+        "name": "bgzf_planner",
+        "passed": true
+      },
+      {
+        "name": "bgzf_ranges",
+        "passed": true
+      },
+      {
+        "name": "numa_batch",
+        "passed": true
+      },
+      {
+        "name": "install_shared",
+        "passed": true
+      },
+      {
+        "name": "v1_release",
+        "passed": true
+      },
+      {
+        "name": "reader_gate",
+        "passed": true
+      },
+      {
+        "name": "auto_cpu",
+        "passed": true
+      },
+      {
+        "name": "plain_shard_queue",
+        "passed": true
+      },
+      {
+        "name": "ld_popcount",
+        "passed": true
+      },
+      {
+        "name": "ld_input",
+        "passed": true
+      },
+      {
+        "name": "recode_mask_spans",
+        "passed": true
+      },
+      {
+        "name": "thread_start_failure",
+        "passed": true
+      },
+      {
+        "name": "help_output",
+        "passed": true
+      },
+      {
+        "name": "run_logging",
+        "passed": true
+      },
+      {
+        "name": "indexed_contig_end",
+        "passed": true
+      },
+      {
+        "name": "bcf_stream_recode",
+        "passed": true
+      },
+      {
+        "name": "ld_compressed",
+        "passed": true
+      },
+      {
+        "name": "ld_dynamic_shards",
+        "passed": true
+      },
+      {
+        "name": "sparse_positions",
+        "passed": true
+      },
+      {
+        "name": "recode_header",
+        "passed": true
+      },
+      {
+        "name": "indexed_samples",
+        "passed": true
+      },
+      {
+        "name": "selection_ratios",
+        "passed": true
+      },
+      {
+        "name": "selection_shards",
+        "passed": true
+      },
+      {
+        "name": "fast_genotypes",
+        "passed": true
+      },
+      {
+        "name": "indexed_recode",
+        "passed": true
+      },
+      {
+        "name": "bcf_site_blocks",
+        "passed": true
+      },
+      {
+        "name": "indexed_shard_queue",
+        "passed": true
+      },
+      {
+        "name": "thread_budget",
+        "passed": true
+      },
+      {
+        "name": "reliability_regression",
+        "passed": true
+      }
+    ],
+    "sanitize": [
+      {
+        "name": "resource_budget",
+        "passed": true
+      },
+      {
+        "name": "cpu_layout",
+        "passed": true
+      },
+      {
+        "name": "bgzf_planner",
+        "passed": true
+      },
+      {
+        "name": "bgzf_ranges",
+        "passed": true
+      },
+      {
+        "name": "numa_batch",
+        "passed": true
+      },
+      {
+        "name": "install_shared",
+        "passed": true
+      },
+      {
+        "name": "v1_release",
+        "passed": true
+      },
+      {
+        "name": "reader_gate",
+        "passed": true
+      },
+      {
+        "name": "auto_cpu",
+        "passed": true
+      },
+      {
+        "name": "plain_shard_queue",
+        "passed": true
+      },
+      {
+        "name": "ld_popcount",
+        "passed": true
+      },
+      {
+        "name": "ld_input",
+        "passed": true
+      },
+      {
+        "name": "recode_mask_spans",
+        "passed": true
+      },
+      {
+        "name": "thread_start_failure",
+        "passed": true
+      },
+      {
+        "name": "help_output",
+        "passed": true
+      },
+      {
+        "name": "run_logging",
+        "passed": true
+      },
+      {
+        "name": "indexed_contig_end",
+        "passed": true
+      },
+      {
+        "name": "bcf_stream_recode",
+        "passed": true
+      },
+      {
+        "name": "ld_compressed",
+        "passed": true
+      },
+      {
+        "name": "ld_dynamic_shards",
+        "passed": true
+      },
+      {
+        "name": "sparse_positions",
+        "passed": true
+      },
+      {
+        "name": "recode_header",
+        "passed": true
+      },
+      {
+        "name": "indexed_samples",
+        "passed": true
+      },
+      {
+        "name": "selection_ratios",
+        "passed": true
+      },
+      {
+        "name": "selection_shards",
+        "passed": true
+      },
+      {
+        "name": "fast_genotypes",
+        "passed": true
+      },
+      {
+        "name": "indexed_recode",
+        "passed": true
+      },
+      {
+        "name": "bcf_site_blocks",
+        "passed": true
+      },
+      {
+        "name": "indexed_shard_queue",
+        "passed": true
+      },
+      {
+        "name": "reliability_regression",
+        "passed": true
+      }
+    ]
+  },
+  "package": {
+    "binary": "a90a394a78bc7aa3f3a9eaf97682aa4b2af829c23c4262b74ea116d7be1d7cb0",
+    "helper": "b3c540dc25a29f7c5e8ee4eb0cf95a676ede7dbbf96a97b74560130a9471bfbf",
+    "launcher": "ee206a2040a1a4531b7aed386da992056fb9adbc982324c227b69b2a9fa35dca"
+  },
+  "release": {
+    "binary": "9dc71c0c3164e9a1faa7a1c7922cf36cfb6e3db47c3e61b0aaf395b99f0787a9",
+    "helper": "b3c540dc25a29f7c5e8ee4eb0cf95a676ede7dbbf96a97b74560130a9471bfbf",
+    "launcher": "ee206a2040a1a4531b7aed386da992056fb9adbc982324c227b69b2a9fa35dca"
+  },
+  "sharing_jobs": 252,
+  "shellcheck": "PASS",
+  "spread_control": {
+    "binary": "40c0c7e07a720a838623710987c96892c70a7ce55432030580580a1802ed9fb7",
+    "helper": "b3c540dc25a29f7c5e8ee4eb0cf95a676ede7dbbf96a97b74560130a9471bfbf",
+    "launcher": "ee206a2040a1a4531b7aed386da992056fb9adbc982324c227b69b2a9fa35dca"
+  },
+  "spread_patch": "533f80c8e3e1e647a702efc17faa124c331863e03ed2e5d3ba1d49a27b99bab7",
+  "sweeps": [
+    "bcf-budget",
+    "bcf-crossover",
+    "bcf-mid",
+    "bcf-mid-followup",
+    "bcf-plain-mid",
+    "bcf-rescan",
+    "compressed-full",
+    "compressed-low",
+    "compressed-medium",
+    "compressed-range-medium",
+    "compressed-small",
+    "confirm-84",
+    "confirm-84-medium",
+    "confirm-bcf",
+    "confirm-budgets",
+    "confirm-recode",
+    "confirm-unindexed",
+    "counts-confirm",
+    "counts-crossover",
+    "counts-full",
+    "counts-high-full",
+    "counts-low-full",
+    "counts-medium",
+    "counts-small",
+    "high-recheck",
+    "paired-bcf",
+    "paired-recode",
+    "parity-compressed",
+    "plain-full",
+    "plain-medium",
+    "range-startup",
+    "recode-crossover",
+    "recode-full",
+    "recode-index-check",
+    "recode-local",
+    "recode-medium",
+    "recode-range-check",
+    "recode-small",
+    "text-crossover",
+    "text-rescan",
+    "unindexed-rescan"
+  ],
+  "tools": {
+    "native": "GCC 15, Release",
+    "package": "manylinux2014 GCC 11, Release"
+  },
+  "version": "1.0.2-dev"
+}

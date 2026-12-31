@@ -80,8 +80,8 @@ grep -q '^Input backend: fast-filter-recode-indexed-bgzf ' \
     "$work/bgzf-tbi-t2.log"
 cmp "$work/bgzf-tbi-t1.vcf" "$work/bgzf-tbi-t2.vcf"
 
-# Missing BGZF index is not built at one thread, but automatic CSI is
-# worthwhile for a multi-thread full recode.
+# Missing indexes do not require a separate index-building pass for
+# filtered plain output. Existing coordinate indexes are still reused.
 cp "$bgzf" "$work/auto-t1.vcf.gz"
 run_recode gzvcf "$work/auto-t1.vcf.gz" 1 bgzf-auto-t1
 test ! -e "$work/auto-t1.vcf.gz.csi"
@@ -90,18 +90,22 @@ grep -q '^Input backend: fast-filter-recode-bgzf ' \
 
 cp "$bgzf" "$work/auto-t2.vcf.gz"
 run_recode gzvcf "$work/auto-t2.vcf.gz" 2 bgzf-auto-t2
-test -s "$work/auto-t2.vcf.gz.csi"
-grep -q '^Input backend: fast-filter-recode-indexed-bgzf ' \
+test ! -e "$work/auto-t2.vcf.gz.csi"
+grep -q '^Input backend: fast-filter-recode-bgzf-blocks ' \
     "$work/bgzf-auto-t2.log"
 cmp "$work/bgzf-auto-t1.vcf" "$work/bgzf-auto-t2.vcf"
 
-# Compact full-scan statistics reuse a valid index only at the measured
-# crossover and never build a one-use index.
+# Explicit indexed access must still create the requested sidecar.
+run_recode gzvcf "$work/auto-t2.vcf.gz" 4 bgzf-forced --input-backend indexed
+test -s "$work/auto-t2.vcf.gz.csi"
+cmp "$work/bgzf-auto-t1.vcf" "$work/bgzf-forced.vcf"
+
+# Fused compact full scans can use independent readers from two CPUs.
 "$ng" --gzvcf "$bgzf" --threads 2 --counts \
     --out "$work/counts-t2" >/dev/null 2>"$work/counts-t2.log"
 "$ng" --gzvcf "$bgzf" --threads 4 --counts \
     --out "$work/counts-t4" >/dev/null 2>"$work/counts-t4.log"
-grep -q '^Input backend: fast-counts-bgzf ' "$work/counts-t2.log"
+grep -q '^Input backend: fast-counts-indexed-bgzf ' "$work/counts-t2.log"
 grep -q '^Input backend: fast-counts-indexed-bgzf ' "$work/counts-t4.log"
 cmp "$work/counts-t2.frq.count" "$work/counts-t4.frq.count"
 
@@ -110,7 +114,8 @@ cp "$bgzf" "$work/counts-no-index.vcf.gz"
     --out "$work/counts-no-index" \
     >/dev/null 2>"$work/counts-no-index.log"
 test ! -e "$work/counts-no-index.vcf.gz.csi"
-grep -q '^Input backend: fast-counts-bgzf ' \
+grep -q '^Input backend: fast-counts-bgzf-blocks ' \
     "$work/counts-no-index.log"
+cmp "$work/counts-t2.frq.count" "$work/counts-no-index.frq.count"
 
 printf 'Adaptive index policy test passed\n'

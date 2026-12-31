@@ -2,6 +2,8 @@
 #include "cpu_layout.h"
 #include "cpu_quota.h"
 
+#include <algorithm>
+#include <array>
 #include <climits>
 #include <cstdlib>
 #include <filesystem>
@@ -26,6 +28,10 @@ void require(bool ok, const char* message) {
 }
 
 void two_nodes() {
+    using vcftools_ng::input::cpu_layout::format_list;
+    require(format_list({}).empty() && format_list({5}) == "5" &&
+            format_list(parse_list("1-4,8,10-13")) == "1-4,8,10-13",
+            "CPU allocation log changed the selected set");
     const std::vector<Cpus> nodes{
         parse_list("0-47,96-143"), parse_list("48-95,144-191")};
     Cpus allowed(192);
@@ -58,6 +64,42 @@ void two_nodes() {
                 "unbalanced physical or SMT placement");
         require(reads <= std::min(budget, 96u), "excess topology lookups");
     }
+}
+
+void count_cache() {
+    using vcftools_ng::input::CountCache;
+    using vcftools_ng::input::interleaved_count_index;
+    std::array<int, 16> sample{};
+    sample.fill(5);
+    for (std::size_t n = 0; n <= sample.size(); ++n) {
+        std::fill_n(sample.begin(), n, 2);
+        const auto cache = CountCache::classify(sample);
+        require(cache.node == (n <= 5 ? 5 : n >= 11 ? 2 : -1) &&
+                cache.interleave == (n >= 6 && n <= 10), "incorrect cached count plan");
+    }
+    sample[1] = sample[3] = sample[5] = 5;
+    require(CountCache::classify(sample).node == 2, "thirteen local samples indicate a local scan");
+    sample[7] = 5;
+    require(CountCache::classify(sample).node == -1, "fine mixtures need stronger evidence");
+    for (std::size_t i = 0; i < sample.size(); ++i) {
+        sample[i] = static_cast<int>(i % 2);
+    }
+    auto mixed = CountCache::classify(sample);
+    require(!mixed.interleave && mixed.node == -1, "interleaved pages need no reshuffling");
+    sample.fill(0);
+    sample.back() = -1;
+    auto unknown = CountCache::classify(sample);
+    require(!unknown.interleave && unknown.node == -1, "never infer a node for a partial sample");
+    for (std::size_t count = 1; count <= 1024; ++count) {
+        std::vector<bool> seen(count);
+        for (std::size_t slot = 0; slot < count; ++slot) {
+            const auto index = interleaved_count_index(slot, count);
+            require(index < count && !seen[index], "invalid or duplicated count shard");
+            seen[index] = true;
+        }
+    }
+    require(interleaved_count_index(1, 11) == 3 &&
+            interleaved_count_index(4, 11) == 1, "interleave all four input bands");
 }
 
 void sparse_and_asymmetric() {
@@ -186,6 +228,15 @@ void dispatch() {
     require(balanced_split(host.nodes, 64) == parse_list("0-31,48-79") &&
             balanced_split(host.nodes, 49) == parse_list("0-24,48-71"),
             "split a lone wide job evenly over two NUMA nodes");
+    for (unsigned n = 49; n <= 62; ++n) {
+        const auto cpus = balanced_split(host.nodes, n, 32);
+        require(cpus.size() == n && std::is_sorted(cpus.begin(), cpus.end()) &&
+                cpus.front() == 0 && cpus[31] == 31 && cpus[32] == 48 &&
+                cpus.back() == 48 + n - 33, "preserve room for 32 local readers");
+    }
+    require(balanced_split(host.nodes, 63, 32) == balanced_split(host.nodes, 63) &&
+            balanced_split(host.nodes, 72, 32) == balanced_split(host.nodes, 72),
+            "do not change a sufficient local allocation");
     std::fill(load.begin(), load.end(), 0);
     require(place_job(host, 64, load, parse_list("0-95"), true) == parse_list("0-31,48-79"),
             "a late peer can register before reserving any CPU");
@@ -207,6 +258,16 @@ void dispatch() {
                 !host.local_cores({2, 48}) && !host.local_cores({192}) &&
                 !host.local_cores(parse_list("0-48")),
             "local stream placement needs distinct cores from a single node");
+    require(host.stream_cores(parse_list("0-95"), 24) == parse_list("0-23") &&
+                host.stream_cores(parse_list("16-47,64-95"), 16) == parse_list("16-31") &&
+                host.stream_cores(parse_list("2,4,6,51-75"), 24) == parse_list("51-74") &&
+                host.stream_cores(parse_list("0-47"), 16).empty() &&
+                host.stream_cores(parse_list("0-7,48-55"), 9).empty() &&
+                host.stream_cores(parse_list("0-62,96"), 16).empty() &&
+                host.stream_cores({48, 0, 1}, 1).empty() &&
+                host.stream_cores({1, 1, 48}, 1).empty() &&
+                host.stream_cores({1, 48}, 0).empty(),
+            "split BCF stages only within a physical multi-node allocation");
     load[47] = 0;
     load[96] = 1;
     const auto uneven_peer = place_job(host, 64, load, {}, true);
@@ -247,6 +308,10 @@ void dispatch() {
     require(balanced_split(uneven, 7) == parse_list("0-3,8-10") &&
             balanced_split(uneven, 11) == parse_list("0-4,6-11"),
             "choose the smallest feasible set of nodes even under sparse masks");
+    require(balanced_split(uneven, 7, 6) == parse_list("0-5,8") &&
+            balanced_split(uneven, 11, 6) == parse_list("0-10") &&
+            balanced_split(uneven, 7, 32) == balanced_split(uneven, 7),
+            "local width must fit the inherited node sizes");
     require(CpuGroup{4, 0, 0}.ceiling(96, 0, true) == 48 &&
             CpuGroup{4, 0, 0}.ceiling(96, 0, false) == 24 &&
             CpuGroup{4, 0, 0}.ceiling(1, 1, true) == 1 &&
@@ -256,6 +321,92 @@ void dispatch() {
     CpuTopology paired;
     paired.physical = 96;
     paired.nodes = {parse_list("0-47"), parse_list("48-95")};
+    require(paired.count_cores(1, 48).empty(), "missing NUMA IDs should disable cache placement");
+    paired.node_ids = {2, 5};
+    require(paired.count_cores(5, 192) == paired.nodes[1] &&
+            paired.count_cores(2, 48) == paired.nodes[0] &&
+            paired.count_cores(5, 8) == parse_list("48-55") &&
+            paired.count_cores(-1, 96).empty() && paired.count_cores(1, 64).empty(),
+            "cache placement must use physical leaders on the sampled Linux node");
+    require(paired.worker_nodes({0, 4, 6, 48, 59}) == CpuNodes{{0, 4, 6}, {48, 59}} &&
+            paired.worker_nodes({0, 4, 6}).empty() && paired.worker_nodes({0, 48, 99}).empty() &&
+            paired.worker_nodes({48, 0}).empty(), "workers need a valid split among physical cores");
+    require(paired.output_cores(parse_list("0-95"), 6) == Cpus{0, 48, 1, 49, 2, 50} &&
+            paired.output_cores({0, 4, 6, 48, 59}, 4) == Cpus{0, 48, 4, 59},
+            "the first active output workers should span the reserved nodes");
+    require(paired.output_cores({0, 4}, 1).empty() &&
+            paired.output_cores({0, 48, 96}, 2).empty() &&
+            paired.output_cores({0, 48}, 0).empty() &&
+            paired.output_cores({0, 48}, 2).empty() &&
+            paired.output_cores({0, 48}, 3).empty(), "leave unsupported output masks unchanged");
+    for (unsigned width = 49; width <= 96; ++width) {
+        const auto allocation = width == 96 ? parse_list("0-95") : balanced_split(paired.nodes, width);
+        const auto parts = paired.worker_nodes(allocation);
+        auto targets = paired.output_cores(allocation, width - 1);
+        require(targets.size() == width - 1, "incomplete worker allocation");
+        unsigned left = 0;
+        for (unsigned i = 0; i < targets.size(); ++i) {
+            left += targets[i] < 48;
+            const auto right = i + 1 - left;
+            require(left <= right + 1 && right <= left + 1,
+                    "both nodes must contribute to each balanced prefix");
+        }
+        std::sort(targets.begin(), targets.end());
+        require(std::includes(allocation.begin(), allocation.end(), targets.begin(), targets.end()),
+                "each output worker needs a different reserved core");
+        for (unsigned side : {0u, 1u}) {
+            vcftools_ng::input::CountStartup crowded{parts};
+            vcftools_ng::input::CountStartup balanced{parts};
+            require(!crowded.target(192), "unrecognized starting CPU");
+            Cpus moved;
+            for (unsigned i = 0; i < width; ++i) {
+                auto destination = crowded.target(parts[side][0]);
+                if (destination) {
+                    require(i >= 7, "premature count thread placement");
+                    moved.push_back(*destination);
+                }
+                require(!balanced.target(parts[i % 2][0]), "do not disturb a balanced launch");
+            }
+            require(moved == parts[1 - side], "redistribute only to the reserved physical cores");
+        }
+    }
+    CpuTopology narrow;
+    narrow.nodes = {{4, 9}, {6, 14}};
+    narrow.node_ids = {0, 1};
+    require(narrow.count_cores(0, 4).empty(), "small CPU masks still need both nodes");
+    {
+        using vcftools_ng::input::ReaderHints;
+        const ReaderHints small{.short_count_readers = 48, .mapped_counts = true};
+        require(ReaderHints{}.discovery_ms(96) == 3 &&
+                ReaderHints{.plan_count_ranges = true}.discovery_ms(96) == 1 &&
+                ReaderHints{.mapped_counts = true}.discovery_ms(96) == 2 &&
+                small.discovery_ms(95) == 2 && small.discovery_ms(96) == 0,
+                "startup window must account for actual physical capacity");
+        // A short first job could already have claimed 48 cores before
+        // three more jobs arrive. A loaded sibling also occupies a core.
+        paired.siblings.resize(96);
+        std::vector<unsigned> busy(192);
+        for (unsigned i = 0; i < 96; ++i) {
+            paired.siblings[i] = {i, i + 96};
+            busy[i + (i % 2 ? 96 : 0)] = i < 48;
+        }
+        require(paired.busy_cores(busy) == 48 &&
+                paired.busy_cores(busy, {0, 1, 48, 96, 100, 150}) == 3 &&
+                paired.busy_cores(busy, {48, 95, 191}) == 0,
+                "count an occupied physical core only once, including its siblings");
+        require(CpuGroup{1}.pending_count_share(32, 96, paired, busy) == 32 &&
+                CpuGroup{4, 0, 0, 1}.pending_count_share(24, 96, paired, busy) == 16 &&
+                CpuGroup{4, 0, 0, 1}.pending_count_share(24, 72, paired, busy) == 8 &&
+                CpuGroup{4, 0, 0, 1}.pending_count_share(8, 96, paired, busy) == 8 &&
+                CpuGroup{4, 1, 16, 1}.pending_count_share(20, 96, paired, busy) == 20,
+                "pending count reservations must share remaining physical cores");
+        busy[0] = 0;
+        require(CpuGroup{4, 0, 0, 1}.pending_count_share(24, 96, paired, busy) == 17,
+                "round up when dividing an uneven number of free cores");
+        std::fill(busy.begin(), busy.end(), 1);
+        require(CpuGroup{4, 0, 0, 1}.pending_count_share(24, 96, paired, busy) == 24,
+                "saturated sets must stay runnable");
+    }
     require(pair.can_match_pair(paired, 192) &&
                 !pair.can_match_pair(paired, 191) &&
                 !CpuGroup{1, 1, 63}.can_match_pair(paired, 192) &&
@@ -272,6 +423,8 @@ void dispatch() {
     require(!pair.can_match_pair(paired, 192), "partial SMT topology matched a pair");
     paired.paired = true;
     paired.nodes = {parse_list("0-31"), parse_list("32-95")};
+    require(paired.count_cores(2, 96).empty() && paired.count_cores(5, 96).empty(),
+            "do not cap a wide count scan under an asymmetric CPU mask");
     require(!pair.can_match_pair(paired, 192), "asymmetric topology matched a pair");
     require(CpuGroup{1, 1, 95}.share(96, 0, 192) == 48 &&
             CpuGroup{1, 1, 95}.share(96, 0, 100) == 5 &&
@@ -388,6 +541,42 @@ void cache_locality() {
             }).empty(), "overlapping cache groups");
 }
 
+void count_scan_placement() {
+    using vcftools_ng::input::count_scan_cores;
+    vcftools_ng::input::CpuTopology topology;
+    for (const auto& [a, b, expected] :
+         {std::array{24U, 24U, 48U}, std::array{32U, 32U, 64U},
+          std::array{48U, 48U, 64U}, std::array{64U, 64U, 86U},
+          std::array{48U, 40U, 88U}}) {
+        topology.nodes = {Cpus(a), Cpus(b)};
+        topology.physical = a + b;
+        require(topology.count_scan_limit() == expected, "large count reader limit");
+    }
+    topology.nodes = {Cpus(96)};
+    topology.physical = 96;
+    require(topology.count_scan_limit() == 96, "keep a single node available");
+    const CpuNodes nodes{{0, 1, 2, 3, 4, 5, 6, 7}, {8, 9, 10, 11, 12, 13, 14, 15}};
+    const auto shared = [](unsigned cpu) {
+        const auto base = cpu / 4 * 4;
+        return Cpus{base, base + 1, base + 2, base + 3};
+    };
+    require(count_scan_cores(nodes, 1, shared).empty() &&
+            count_scan_cores(nodes, 17, shared).empty(), "unavailable count width");
+    require(count_scan_cores(nodes, 2, shared) == Cpus{0, 8} &&
+            count_scan_cores(nodes, 4, shared) == Cpus{0, 4, 8, 12} &&
+            count_scan_cores(nodes, 7, shared) == Cpus{0, 1, 4, 5, 8, 9, 12},
+            "use separate last-level caches before adjacent cores");
+    const CpuNodes sparse{{1, 3, 5, 7}, {}, {8, 11}};
+    require(count_scan_cores(sparse, 5, shared) == Cpus{1, 3, 5, 8, 11} &&
+            count_scan_cores({{1, 3, 5, 7}}, 3, shared) == Cpus{1, 3, 5},
+            "respect sparse masks and unequal cache capacities");
+    require(count_scan_cores({{1, 3}, {8, 10}}, 2, shared).empty() &&
+            count_scan_cores(nodes, 4, [](unsigned) { return Cpus{}; }).empty() &&
+            count_scan_cores({{0, 1, 4}, {0, 5}}, 3, shared).empty(),
+            "missing or inconsistent cache topology");
+}
+
+
 void invalid_topology() {
     const Cpus mask{6, 3, 1, 1, 2};
     const std::vector<Cpus> nodes{{1, 2}, {3, 6}};
@@ -416,11 +605,13 @@ void invalid_topology() {
 
 int main() {
     two_nodes();
+    count_cache();
     sparse_and_asymmetric();
     automatic_shares();
     dispatch();
     quota();
     cache_locality();
+    count_scan_placement();
     invalid_topology();
     std::cout << "CPU_LAYOUT_PASS\n";
 }

@@ -1,0 +1,104 @@
+{
+  "affinity": "0-191",
+  "budgets": [
+    "auto",
+    "31",
+    "32",
+    "33",
+    "34",
+    "40",
+    "41",
+    "42",
+    "43",
+    "44",
+    "63",
+    "64",
+    "65",
+    "95",
+    "96",
+    "97",
+    "128",
+    "192"
+  ],
+  "commands": {
+    "compressed": [
+      "--min-alleles",
+      "2",
+      "--max-alleles",
+      "2",
+      "--minGQ",
+      "10",
+      "--minQ",
+      "30",
+      "--min-meanDP",
+      "7",
+      "--max-missing",
+      "0.9",
+      "--maf",
+      "0.1",
+      "--recode",
+      "--recode-INFO-all",
+      "--no-log-file"
+    ],
+    "counts": [
+      "--counts",
+      "--no-log-file"
+    ],
+    "recode": [
+      "--min-alleles",
+      "2",
+      "--max-alleles",
+      "2",
+      "--minGQ",
+      "10",
+      "--minQ",
+      "30",
+      "--min-meanDP",
+      "7",
+      "--max-missing",
+      "0.9",
+      "--maf",
+      "0.1",
+      "--recode-vcf",
+      "--recode-INFO-all",
+      "--no-log-file"
+    ]
+  },
+  "locks": {
+    "bcf-counts.tsv": "d570b1be69cfded0946c95fa2375230c9859c5be3f2d1b55a7d6e520ce294815",
+    "bcf-recode.vcf": "90abef39e6cd78552197a15fe4d8fe076c8b1c8d2b7abbca0e04ef7d851be91c",
+    "data.bcf": "5da4ca77065951a8bc5bdb2f5ffea96baa2addd1064b0b7be42bd32c721d6156",
+    "data.bcf.csi": "3201d49da118861bdef97ee731a21dea248c793cd80e707fdd392f04b3c20ff9",
+    "data.vcf": "729345211e2e5455a069a73dc1f8100f91b5dfcba81c0ca2dc3e9cf4303d420e",
+    "data.vcf.gz": "8d41b969834107334dcea4db2137e47de73707f40c81cf7e51258a80499480e7",
+    "data.vcf.gz.tbi": "81d938eac0540044ef02e585fa6d89366b267adf25069fb0bee705cf8ee86644",
+    "gzvcf-counts.tsv": "d570b1be69cfded0946c95fa2375230c9859c5be3f2d1b55a7d6e520ce294815",
+    "gzvcf-recode.vcf": "2448531f4080218635c1994fe769945bc765a4fa11cd72670f4794b98f7a2991",
+    "vcf-counts.tsv": "d570b1be69cfded0946c95fa2375230c9859c5be3f2d1b55a7d6e520ce294815",
+    "vcf-recode.vcf": "2448531f4080218635c1994fe769945bc765a4fa11cd72670f4794b98f7a2991"
+  },
+  "low_rounds": 1,
+  "original": "VCFtools 0.1.17",
+  "output": "tmpfs",
+  "packages": {
+    "dev": {
+      "binary": "a90a394a78bc7aa3f3a9eaf97682aa4b2af829c23c4262b74ea116d7be1d7cb0",
+      "helper": "b3c540dc25a29f7c5e8ee4eb0cf95a676ede7dbbf96a97b74560130a9471bfbf",
+      "launcher": "ee206a2040a1a4531b7aed386da992056fb9adbc982324c227b69b2a9fa35dca"
+    }
+  },
+  "rounds": 9,
+  "runner": "431b85fc29234e7775185f2568cfd96585d06285b500932cde8f415261b48a93",
+  "scenarios": [
+    "plain",
+    "indexed",
+    "unindexed"
+  ],
+  "seed": 28121926,
+  "size": "small",
+  "tasks": [
+    "compressed"
+  ],
+  "timing": "monotonic_ns to wait4. Sequential, warmup repeat 0 excluded. cmp after each exit.",
+  "utc": "2026-12-31T07:02:36+00:00"
+}

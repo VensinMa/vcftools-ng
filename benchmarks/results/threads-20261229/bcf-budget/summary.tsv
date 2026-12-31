@@ -1,0 +1,3 @@
+size	scenario	task	build	requested	effective	runs	median_s	min_s	max_s	mad_pct	sites_per_s	backend	readers	compute	shards	plans	best_manual	vs_best_pct	best_lower	vs_lower_pct	check
+full	bcf	counts	dev	auto	96	63	1.521131	1.477172	1.620815	2.397	7382922	indexed-regions	95	fused	5497	1	96	-3.781	96	-3.781	ok
+full	bcf	counts	dev	96	96	63	1.580910	1.481591	1.611253	1.919	7103752	indexed-regions	95	fused	5497	1	96	0.000	-	-	ok

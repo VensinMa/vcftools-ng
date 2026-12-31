@@ -1,0 +1,13 @@
+scenario	build	requested	n	median_s	p90_s	max_s	above_1300_ms
+indexed	previous	auto	48	1.355753	1.401603	1.421475	27
+indexed	previous	192	48	1.209966	1.402574	1.409759	15
+indexed	previous	pooled	96	1.220233	1.401603	1.421475	42
+indexed	candidate	auto	48	1.176808	1.495231	1.526234	14
+indexed	candidate	192	48	1.172395	1.428359	1.502220	7
+indexed	candidate	pooled	96	1.174958	1.469993	1.526234	21
+unindexed	previous	auto	48	1.209858	1.392889	1.424962	10
+unindexed	previous	192	48	1.205197	1.383030	1.409089	6
+unindexed	previous	pooled	96	1.206526	1.389532	1.424962	16
+unindexed	candidate	auto	48	1.183559	1.204478	1.220878	0
+unindexed	candidate	192	48	1.181474	1.216582	1.394044	1
+unindexed	candidate	pooled	96	1.182593	1.207157	1.394044	1

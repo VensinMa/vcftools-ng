@@ -1,0 +1,5 @@
+size	scenario	task	build	requested	effective	runs	median_s	min_s	max_s	mad_pct	sites_per_s	backend	readers	compute	shards	plans	best_manual	vs_best_pct	best_lower	vs_lower_pct	check
+full	indexed	counts	dev	auto	192	63	1.179335	1.154261	1.563442	1.081	9522648	fast-counts-indexed-bgzf	192	fused	24309	1	192	-0.545	192	-0.545	ok
+full	indexed	counts	dev	96	96	63	1.522133	1.424896	1.581622	3.908	7378062	fast-counts-indexed-bgzf	96	fused	24309	1	192	28.363	-	-	ok
+full	indexed	counts	dev	128	128	63	1.437442	1.417025	1.581912	0.838	7812762	fast-counts-indexed-bgzf	96	fused	24309	1	192	21.221	96	-5.564	ok
+full	indexed	counts	dev	192	192	63	1.185800	1.157005	1.511531	1.258	9470730	fast-counts-indexed-bgzf	192	fused	24309	1	192	0.000	128	-17.506	ok

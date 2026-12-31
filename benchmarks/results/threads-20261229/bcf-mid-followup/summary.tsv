@@ -1,0 +1,9 @@
+size	scenario	task	build	requested	effective	runs	median_s	min_s	max_s	mad_pct	sites_per_s	backend	readers	compute	shards	plans	best_manual	vs_best_pct	best_lower	vs_lower_pct	check
+small	bcf	compressed	dev	auto	96	31	0.889710	0.821990	1.078946	3.203	258511	stream	1	16	0	1	96	-0.680	96	-0.680	ok
+small	bcf	compressed	dev	46	46	31	1.522694	1.504232	1.589089	0.598	151048	stream	1	7	0	1	96	69.982	-	-	ok
+small	bcf	compressed	dev	47	47	31	1.531755	1.467218	1.605385	1.747	150155	stream	1	7	0	1	96	70.993	46	0.595	ok
+small	bcf	compressed	dev	48	48	31	1.572773	1.519837	1.642525	1.192	146239	stream	1	7	0	1	96	75.572	46	3.289	ok
+small	bcf	compressed	dev	49	49	31	1.399181	1.382439	1.501646	0.616	164382	stream	1	7	0	1	96	56.194	46	-8.111	ok
+small	bcf	compressed	dev	72	72	31	1.003939	0.971549	1.213876	2.279	229098	stream	1	11	0	1	96	12.072	49	-28.248	ok
+small	bcf	compressed	dev	76	76	31	0.994766	0.932819	1.258481	3.853	231210	stream	1	12	0	1	96	11.048	72	-0.914	ok
+small	bcf	compressed	dev	96	96	31	0.895799	0.812909	1.182586	3.847	256754	stream	1	16	0	1	96	0.000	76	-9.949	ok

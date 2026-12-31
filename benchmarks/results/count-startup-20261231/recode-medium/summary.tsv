@@ -1,0 +1,17 @@
+size	scenario	task	build	requested	effective	runs	median_s	min_s	max_s	mad_pct	sites_per_s	backend	readers	compute	shards	plans	best_manual	vs_best_pct	best_lower	vs_lower_pct	check
+medium	bcf	compressed	dev	auto	96	3	7.548996	6.856418	7.742099	2.558	304676	stream	1	16	0	1	96	5.668	96	5.668	review
+medium	bcf	compressed	dev	96	96	3	7.144100	7.000100	7.410938	2.016	321944	stream	1	16	0	1	96	0.000	-	-	ok
+medium	bcf	recode	dev	auto	96	3	6.974646	6.970009	7.054774	0.066	329766	stream	1	16	0	1	96	-1.222	96	-1.222	ok
+medium	bcf	recode	dev	96	96	3	7.060934	6.753312	7.095514	0.490	325736	stream	1	16	0	1	96	0.000	-	-	ok
+medium	indexed	compressed	dev	auto	96	3	5.696224	5.679704	5.815460	0.290	403776	fast-filter-recode-indexed-bgzf	96	fused	3634	1	96	0.001	96	0.001	ok
+medium	indexed	compressed	dev	96	96	3	5.696172	5.691704	5.758026	0.078	403780	fast-filter-recode-indexed-bgzf	96	fused	3634	1	96	0.000	-	-	ok
+medium	indexed	recode	dev	auto	96	3	6.339047	6.302913	6.429167	0.570	362831	fast-filter-recode-indexed-bgzf	32	fused	3634	1	96	-0.621	96	-0.621	ok
+medium	indexed	recode	dev	96	96	3	6.378686	6.220250	6.507547	2.020	360576	fast-filter-recode-indexed-bgzf	32	fused	3634	1	96	0.000	-	-	ok
+medium	plain	compressed	dev	auto	96	3	5.550264	5.527447	5.580041	0.411	414395	fast-filter-recode-plain	96	fused	9003	1	96	0.288	96	0.288	ok
+medium	plain	compressed	dev	96	96	3	5.534318	5.518321	5.543066	0.158	415589	fast-filter-recode-plain	96	fused	9003	1	96	0.000	-	-	ok
+medium	plain	recode	dev	auto	96	3	6.265282	6.207459	6.617447	0.923	367102	fast-filter-recode-plain	32	fused	3001	1	96	-0.649	96	-0.649	ok
+medium	plain	recode	dev	96	96	3	6.306179	6.197806	6.381691	1.197	364722	fast-filter-recode-plain	32	fused	3001	1	96	0.000	-	-	ok
+medium	unindexed	compressed	dev	auto	96	3	5.477069	5.474065	5.618308	0.055	419933	fast-filter-recode-bgzf-blocks	96	fused	3675	1	96	0.371	96	0.371	ok
+medium	unindexed	compressed	dev	96	96	3	5.456833	5.444968	5.466297	0.173	421490	fast-filter-recode-bgzf-blocks	96	fused	3675	1	96	0.000	-	-	ok
+medium	unindexed	recode	dev	auto	96	3	6.240645	6.173238	6.268875	0.452	368552	fast-filter-recode-bgzf-blocks	32	fused	3675	1	96	-0.744	96	-0.744	ok
+medium	unindexed	recode	dev	96	96	3	6.287431	6.255983	6.303502	0.256	365809	fast-filter-recode-bgzf-blocks	32	fused	3675	1	96	0.000	-	-	ok

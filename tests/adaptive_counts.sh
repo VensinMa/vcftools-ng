@@ -109,8 +109,11 @@ for threads in 1 2; do
         --counts --out "$work/bgzf-t$threads" \
         >/dev/null 2>"$work/bgzf-t$threads.log"
     cmp "$work/reference.frq.count" "$work/bgzf-t$threads.frq.count"
-    grep -q 'Input backend: fast-counts-bgzf' \
-        "$work/bgzf-t$threads.log"
+    if ((threads == 1)); then
+        grep -Fxq 'Selected backend: fast-counts-bgzf' "$work/bgzf-t$threads.log"
+    else
+        grep -Fxq 'Selected backend: fast-counts-indexed-bgzf' "$work/bgzf-t$threads.log"
+    fi
 done
 
 # The large-file planner uses the same explicit pread path.  Force both
@@ -343,8 +346,17 @@ ln -s "$fixture" "$work/no-index.vcf.gz"
     >/dev/null 2>"$work/no-index-vcf.log"
 cmp "$work/reference.frq.count" "$work/no-index-vcf.frq.count"
 test ! -e "$work/no-index.vcf.gz.csi"
-grep -q 'Input backend: fast-counts-bgzf' \
+grep -q 'Input backend: fast-counts-bgzf-blocks ' \
     "$work/no-index-vcf.log"
+
+# Use the automatic reader without an index, then force a stream fallback
+# by putting a protected, unusable sidecar next to the private symlink.
+"$ng" --gzvcf "$work/no-index.vcf.gz" --threads 16 --counts \
+    --out "$work/block-counts" >/dev/null 2>"$work/block-counts.log"
+cmp "$work/reference.frq.count" "$work/block-counts.frq.count"
+grep -Fqx 'Selected backend: fast-counts-bgzf-blocks' "$work/block-counts.log"
+test ! -e "$work/no-index.vcf.gz.csi"
+printf 'protected\n' >"$work/no-index.vcf.gz.csi"
 
 # A serial compressed feeder must not wake more compute workers than its
 # bounded in-flight queue can use. GT-only work caps at four workers; FORMAT
@@ -366,6 +378,7 @@ cmp "$work/filtered-reference.frq.count" \
     "$work/no-index-cap-heavy.frq.count"
 grep -Fq 'Stage concurrency: input 1, HTSlib I/O 3, HTSlib coordinator 1, compute 6' \
     "$work/no-index-cap-heavy.log"
+grep -Fxq 'protected' "$work/no-index.vcf.gz.csi"
 
 ln -s "$fixture" "$work/auto-index.vcf.gz"
 "$ng" --gzvcf "$work/auto-index.vcf.gz" --threads 2 \
@@ -373,7 +386,7 @@ ln -s "$fixture" "$work/auto-index.vcf.gz"
     >/dev/null 2>"$work/auto-index-vcf.log"
 cmp "$work/reference.frq.count" "$work/auto-index-vcf.frq.count"
 test ! -e "$work/auto-index.vcf.gz.csi"
-grep -q 'Input backend: fast-counts-bgzf' \
+grep -q 'Input backend: fast-counts-bgzf-blocks ' \
     "$work/auto-index-vcf.log"
 
 ln -s "$bcf_fixture" "$work/auto-index.bcf"

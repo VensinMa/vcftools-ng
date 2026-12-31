@@ -1,0 +1,6 @@
+size	scenario	task	build	requested	effective	runs	median_s	min_s	max_s	mad_pct	sites_per_s	backend	readers	compute	shards	plans	best_manual	vs_best_pct	best_lower	vs_lower_pct	check
+small	plain	counts	dev	auto	96	121	0.050740	0.045390	0.148691	4.088	4532913	fast-counts-plain	96	fused	192	1	192	4.388	192	4.388	ok
+small	plain	counts	dev	64	64	121	0.054284	0.048015	0.172079	4.885	4236976	fast-counts-plain	64	fused	192	1	192	11.679	-	-	ok
+small	plain	counts	dev	96	96	121	0.049816	0.045546	0.055387	4.332	4616991	fast-counts-plain	96	fused	192	1	192	2.487	64	-8.231	ok
+small	plain	counts	dev	128	128	121	0.050483	0.044805	0.151436	4.746	4555989	fast-counts-plain	96	fused	192	1	192	3.860	96	1.339	ok
+small	plain	counts	dev	192	192	121	0.048607	0.044665	0.057855	3.783	4731829	fast-counts-plain	96	fused	192	1	192	0.000	96	-2.427	ok

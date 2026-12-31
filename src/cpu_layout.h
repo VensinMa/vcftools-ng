@@ -15,6 +15,26 @@ namespace cpu_layout {
 
 using Cpus = std::vector<unsigned>;
 
+// CPU sets in allocation logs use the same sorted list format as sysfs.
+inline std::string format_list(const Cpus& cpus) {
+    std::string result;
+    for (std::size_t i = 0; i < cpus.size(); ++i) {
+        if (i) {
+            result += ',';
+        }
+        const auto first = cpus[i];
+        result += std::to_string(first);
+        while (i + 1 < cpus.size() && cpus[i + 1] == cpus[i] + 1) {
+            ++i;
+        }
+        if (first != cpus[i]) {
+            result += '-';
+            result += std::to_string(cpus[i]);
+        }
+    }
+    return result;
+}
+
 // Linux list format, e.g. "0-47,96-143". Reject malformed/overlapping
 // ranges and limit expansion even if a sysfs file is unexpectedly large.
 inline Cpus parse_list(std::string_view text) {
